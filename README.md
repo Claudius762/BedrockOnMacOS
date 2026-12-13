@@ -151,7 +151,7 @@ decision and code change is reviewed, tested and confirmed by them before it
 ships. That is one reason releases come slowly and the project is still a
 beta.
 
-- **Which AI.** Mainly Codex Astra and Claude Fable.
+- **Which AI.** Mainly Codex Astra, Claude Fable and Claude Opus.
 - **Review.** Every commit is audited before it is merged, contributors'
   commits included.
 - **Your Microsoft account.** Blockintosh has no sign-in of its own. You sign
