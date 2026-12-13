@@ -269,7 +269,7 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         manifest = json.loads((backend / 'bundle.json').read_text())
         manifest.update(release, channel='development', diagnosticBuild=False, featureDebugBuild=True,
                         localTestCandidate=True, engine=launcher_metalsharp.RUNTIME_NAME + '-x86_64', metalsharpVersion=lock['metalsharp_blockintosh']['metalsharpVersion'],
-                        graphics='bundled-gptk3-and-gptk4-beta3')
+                        graphics='bundled-gptk3-and-gptk4-beta4')
         if production:
             for key in list(manifest):
                 if any(word in key.lower() for word in ('debug', 'diagnostic', 'localtest')):

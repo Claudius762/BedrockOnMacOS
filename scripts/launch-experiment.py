@@ -34,7 +34,7 @@ def main(launch_context):
     parser.add_argument("--wine", type=Path, help="Use an independently installed macOS Wine executable")
     parser.add_argument("--wine-dllpath", type=Path, help="External Wine component directory for a custom engine")
     parser.add_argument("--prefix", type=Path, help="Use an isolated experimental Wine prefix")
-    parser.add_argument("--graphics", type=launcher_graphics.canonical_backend, choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal GPTK 4 beta 3")
+    parser.add_argument("--graphics", type=launcher_graphics.canonical_backend, choices=(*launcher_graphics.BACKENDS, "builtin"), help="Defaults to D3DMetal GPTK 4 beta 4")
     parser.add_argument('--gptk4-metal4', action='store_true', help='Diagnostic: reproduce the macOS 27 Metal 4 regression; requires GPTK 4 and an explicit test prefix')
     parser.add_argument('--metalfx', action='store_true', help='Experimental matched GPTK DLSS-to-MetalFX bridge; requires an explicit test prefix and in-game upscaling')
     parser.add_argument('--metalfx-nvidia', action='store_true', help='Experimental NVIDIA vendor/device identity for the MetalFX launch; requires --metalfx')

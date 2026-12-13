@@ -45,7 +45,7 @@ def bundled_gptk(stable=False):
     from launcher_paths import engine_root, ENGINE, DIAGNOSTIC
     if DIAGNOSTIC and not stable:
         return RUNTIME_ROOT / 'downloads/gptk-4.0-3'
-    name = 'd3dmetal-gptk3' if stable else 'd3dmetal-gptk4-beta3'
+    name = 'd3dmetal-gptk3' if stable else 'd3dmetal-gptk4-beta4'
     return engine_root(ENGINE) / 'share/metalsharp/runtime' / name
 
 
@@ -242,7 +242,7 @@ def runtime_plan_apple_silicon(backend, root=None, *, d3d11_only=False, metal4=F
     stable = backend == 'd3dmetal-gptk3'
     if stable and metal4:
         raise ValueError('The Metal 4 diagnostic requires GPTK 4.')
-    # GPTK 4 beta 3 defaults to Metal 4 on macOS 27. Its Simple/Fancy UI
+    # GPTK 4 defaults to Metal 4 on macOS 27 (seen with beta 3). Its Simple/Fancy UI
     # output is corrupt there. Apple's documented switch retains the complete
     # GPTK 4 pair but selects its working Metal 3 backend for every game launch.
     # A game can change graphics modes without restarting, so do not decide
@@ -278,7 +278,7 @@ def runtime_plan_apple_silicon(backend, root=None, *, d3d11_only=False, metal4=F
     elif metal4 or (not stable and metal3_fallback is False and default_metal3_fallback()):
         environment['D3DM_MTL4'] = '1'
     plan = {'id': backend, 'available': not missing,
-            'experimental': False, 'description': 'D3DMetal · GPTK ' + ('3.0 stable' if stable else '4 beta 3') + ' · ' + ('DirectX 11' if d3d11_only else 'D3D11/12') + (' · Metal 3 compatibility' if metal3_compatibility else ''),
+            'experimental': False, 'description': 'D3DMetal · GPTK ' + ('3.0 stable' if stable else '4 beta 4') + ' · ' + ('DirectX 11' if d3d11_only else 'D3D11/12') + (' · Metal 3 compatibility' if metal3_compatibility else ''),
             'components': [str(gptk / 'wine')],
             'environment': environment,
             'overrides': overrides, 'native': {},
