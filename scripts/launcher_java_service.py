@@ -38,9 +38,11 @@ def output(value):
 
 def status():
     ok, reason = glue.available()
+    vulkan, vulkan_reason = glue.vulkan_available()
     current = launch.running()
     return {
         'intel': INTEL, 'winemetalgl': ok, 'winemetalglReason': reason, 'renderers': list(glue.RENDERERS),
+        'vulkan': vulkan, 'vulkanReason': vulkan_reason,
         'instances': instances.listing(), 'accounts': auth.listing(), 'runtimes': runtime.installed(),
         'running': {'instance': current['instance'], 'started': current.get('started')} if current else None,
         'unsupported': instances.unsupported(),
@@ -51,7 +53,8 @@ def versions(include):
     listed = meta.versions(('release', *include))
     latest = listed.get('latest') or {}
     return {'latest': {'release': latest.get('release'), 'snapshot': latest.get('snapshot')},
-            'versions': [dict(entry, winemetalgl=not INTEL and not _lwjgl2(entry)) for entry in listed['versions']]}
+            'versions': [dict(entry, winemetalgl=not INTEL and not _lwjgl2(entry), vulkan=not INTEL and _vulkan(entry))
+                         for entry in listed['versions']]}
 
 
 def _lwjgl2(entry):
@@ -59,14 +62,21 @@ def _lwjgl2(entry):
     return (entry.get('releaseTime') or '') < '2017-10-25'
 
 
+def _vulkan(entry):
+    """Versions Minecraft can draw with Vulkan itself, from 26.2-snapshot-2 on."""
+    return (entry.get('releaseTime') or '') >= '2026-04-09T12'
+
+
 def instance_info(identifier):
     record = instances.read(identifier)
     info = instances.version_info(record)
     summary = instances.summary(record)
+    vulkan, vulkan_reason = glue.vulkan_available(info)
     summary.update(installed=install.installed(info), java=meta.java_major(info),
                    renderer=record.get('renderer') or glue.DEFAULT,
                    effectiveRenderer=glue.effective(info, record.get('renderer') or glue.DEFAULT),
-                   winemetalgl=glue.available(info)[0], winemetalglReason=glue.available(info)[1])
+                   winemetalgl=glue.available(info)[0], winemetalglReason=glue.available(info)[1],
+                   vulkan=vulkan, vulkanReason=vulkan_reason)
     return summary
 
 

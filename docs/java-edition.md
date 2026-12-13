@@ -83,6 +83,17 @@ agent (`native/java_shader_os`, built with the glue) has Iris tell packs
 Iris's class loads; Java, Minecraft and its mods still see macOS. With Apple's
 OpenGL the agent isn't loaded. Building it needs a JDK.
 
+From 26.2 (26.2-snapshot-2) Minecraft can draw with Vulkan itself. An
+installation set to **Vulkan** has LWJGL load the MoltenVK in Blockintosh Wine's
+arm64 runtime (MetalVulkan's) instead of the one in the game's natives, with
+`-Dorg.lwjgl.vulkan.libname`, and starts the game with Mojang's own
+`--graphicsBackend vulkan`. The game's window library is used as it is, and the
+shader agent is loaded here too. If the Vulkan device can't be made, Minecraft
+falls back to OpenGL by itself. The other two renderers start those versions with
+`--graphicsBackend opengl`, since the game may otherwise choose Vulkan; either
+way the launcher's choice wins over the one in Minecraft's video settings, which
+isn't changed. Earlier versions set to Vulkan play with WineMetalGL.
+
 WineMetalGL's commit and the GLFW, SDL3 and LWJGL versions the glue is built
 against are pinned in `sources.lock.json` (`winemetalgl_java`).
 
