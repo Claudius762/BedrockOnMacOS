@@ -57,6 +57,7 @@ struct ClassicDashboard: View {
     private var statusHeader: some View {
         HStack(spacing: 10) {
             Spacer()
+            VoltraBanner().padding(.trailing, 8)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(model.gameStatusTitle).font(.system(size: 9, weight: .heavy))
@@ -65,7 +66,7 @@ struct ClassicDashboard: View {
                         Text(subtitle).font(.system(size: 8, weight: .bold)).monospacedDigit()
                             .foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(1)
                     }
-                }.frame(maxWidth: 260, alignment: .trailing)
+                }
             }
             Button { navigate(model.busy || model.running ? .activity : .builds) } label: {
                 Group {

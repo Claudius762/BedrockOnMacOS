@@ -173,12 +173,13 @@ struct ClassicJavaPage: View {
     private var statusHeader: some View {
         HStack(spacing: 10) {
             Spacer()
+            VoltraBanner().padding(.trailing, 8)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(statusTitle).font(.system(size: 9, weight: .heavy)).lineLimit(1).truncationMode(.tail)
                     Text(statusSubtitle(at: context.date)).font(.system(size: 8, weight: .bold)).monospacedDigit()
                         .foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(1)
-                }.frame(maxWidth: 260, alignment: .trailing)
+                }
             }.shadow(color: LauncherTheme.textShadow, radius: 2, y: 1)
             Button { navigate(.accounts) } label: {
                 JavaFace(uuid: java.accounts.current?.uuid)

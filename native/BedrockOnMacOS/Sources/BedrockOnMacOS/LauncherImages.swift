@@ -139,6 +139,8 @@ enum LauncherAsset: String, CaseIterable {
     case themePalette = "theme-palette.png"
     /// The new UI's delete button on the Dungeons, Dungeons II and Legends pages: a 9×9 pixel trash can, a template
     case deleteTrash = "delete-trash.png"
+    /// Our hosting partner Voltra.gg's logo (VoltraPartner.swift)
+    case voltraMark = "voltra-mark.svg"
 }
 
 struct LauncherAssetImage: View {
