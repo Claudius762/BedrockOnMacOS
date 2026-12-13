@@ -8,7 +8,7 @@ struct RuntimeSettingsView: View {
     private var vkd3d: Bool { model.graphicsBackend == "fex-vkd3d" }
     // Rosetta's Mullion: the x86_64 runtime's matched Mullion (backend "dxmt", its former DXMT name)
     private var rosettaMullion: Bool { !fex && !intel && model.graphicsBackend == "dxmt" }
-    private var gptk: Bool { !fex && !intel && ["d3dmetal", "d3dmetal-gptk3"].contains(model.graphicsBackend) }
+    private var gptk: Bool { !intel && model.gptkSelected }
     /* A Windows 10 Edition (UWP) build: it runs on Rosetta with GPTK 4, GPTK 3 or Mullion, and on FEX with Mullion when
      * this Blockintosh has the ARM64X components. Of the renderer settings only MetalFX spatial upscaling, its sharpening
      * and the Metal HUD apply to it (it has no ray tracing, and DLSS needs Minecraft's RTX path); the GDK options don't. */
@@ -34,11 +34,11 @@ struct RuntimeSettingsView: View {
     private var fexInstalled: Bool { model.graphicsBackends.contains { $0.id == "fex-vkd3d" && $0.available } }
     private var rendererName: String {
         if intel { return model.graphicsBackend == "intel-vkd3d" ? "VKD3D-Proton" : "DXVK" }
-        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion" : "VKD3D-Proton" }
+        if fex { return model.graphicsBackend == "fex-mullion" ? "Mullion" : gptk ? "GPTK 4" : "VKD3D-Proton" }
         return model.graphicsBackend == "dxmt" ? "Mullion" : model.graphicsBackend == "d3dmetal-gptk3" ? "GPTK 3" : "GPTK 4"
     }
     private var graphicsName: String {
-        rendererName + (["fex-mullion", "dxmt", "intel-vkd3d"].contains(model.graphicsBackend) ? " · Experimental" : "")
+        rendererName + (["fex-mullion", "fex-d3dmetal", "dxmt", "intel-vkd3d"].contains(model.graphicsBackend) ? " · Experimental" : "")
     }
     private var graphicsNote: String {
         switch model.graphicsBackend {
@@ -50,6 +50,8 @@ struct RuntimeSettingsView: View {
             return "Runs DirectX 12 through Vulkan and MoltenVK. Profiles from earlier Blockintosh versions use it on FEX; new profiles start on Mullion."
         case "fex-mullion":
             return "Blockintosh’s own DirectX 12 renderer on Metal. New profiles start on it on FEX. Experimental: try VKD3D-Proton if Minecraft won’t start."
+        case "fex-d3dmetal":
+            return "Apple’s Game Porting Toolkit 4 for Apple silicon, with DirectX 12 and 11, ray tracing and DLSS. It keeps the same settings as GPTK 4 on Rosetta. Experimental: try Mullion if Minecraft won’t start."
         case "intel-dxvk":
             return "DXVK runs Minecraft on DirectX 11 through Vulkan and MoltenVK, on any Intel Mac GPU. It is the default renderer for Intel Macs."
         case "intel-vkd3d":
@@ -93,7 +95,7 @@ struct RuntimeSettingsView: View {
             if intel {
                 LauncherNote("Blockintosh Intel runs Minecraft directly on this Intel Mac with Blockintosh Wine Intel.")
             } else {
-                LauncherNote("Rosetta: Apple’s translator runs Minecraft as Intel code, with GPTK or Mullion. FEX: a translator inside Blockintosh Wine, with Mullion or VKD3D-Proton. For every profile, from the next launch.")
+                LauncherNote("Rosetta: Apple’s translator runs Minecraft as Intel code, with GPTK or Mullion. FEX: a translator inside Blockintosh Wine, with Mullion, VKD3D-Proton or GPTK 4. For every profile, from the next launch.")
                 if !LauncherModel.runsMacOS27 {
                     LauncherNote("FEX and GPTK 4 need macOS 27 or later. Update macOS to use them.")
                 }
@@ -117,6 +119,7 @@ struct RuntimeSettingsView: View {
                 HStack(spacing: 8) {
                     rendererButton("VKD3D-Proton", identifier: "fex-vkd3d")
                     rendererButton("Mullion", identifier: "fex-mullion")
+                    rendererButton("GPTK 4", identifier: "fex-d3dmetal")
                 }.disabled(uwpSelected)
             } else {
                 HStack(spacing: 8) {
@@ -138,7 +141,7 @@ struct RuntimeSettingsView: View {
                     dungeonsRendererSettings
                 } else if uwpSelected {
                     uwpRendererSettings.disabled(fex && !model.uwpFEXAvailable)
-                } else if fex {
+                } else if fex && !gptk {
                     fexRendererSettings
                 } else if rosettaMullion {
                     rosettaMullionSettings
@@ -208,7 +211,7 @@ struct RuntimeSettingsView: View {
 
     /// The renderer lane's MetalFX spatial upscaling and sharpening: GPTK's, Rosetta Mullion's or FEX's.
     @ViewBuilder private var metalFXSettings: some View {
-        if fex {
+        if fex && !gptk {
             metalFXPicker(selection: Binding(get: { model.fexMetalFXScale }, set: model.setFEXMetalFXScale))
             LauncherDivider()
             sharpeningPicker(selection: Binding(get: { model.fexMetalFXSharpness }, set: { model.setMetalFXSharpness($0, lane: "fex") }),
@@ -251,7 +254,7 @@ struct RuntimeSettingsView: View {
     }
 
     @ViewBuilder private var gptkSettings: some View {
-        let gptk4 = model.graphicsBackend == "d3dmetal"
+        let gptk4 = model.gptk4Selected
         LauncherToggle(title: "Ray tracing" + (gptk4 ? " · Experimental" : ""),
             detail: "Lets Minecraft use ray tracing on " + rendererName + ". Needs an RTX resource pack or world, then ray tracing on in Minecraft’s video settings. Applies on the next launch.",
             isOn: Binding(get: { gptk4 ? model.gptk4RayTracing : model.gptk3RayTracing }, set: model.setGPTKRayTracing),
@@ -273,7 +276,7 @@ struct RuntimeSettingsView: View {
         sharpeningPicker(selection: Binding(get: { model.gptkMetalFXSharpness }, set: model.setGPTKMetalFXSharpness),
                          enabled: model.gptkMetalFXScale != "off")
         LauncherDivider()
-        if model.graphicsBackend == "d3dmetal" {
+        if model.gptk4Selected {
             LauncherToggle(title: "Use Metal 3 fallback", detail: "Runs GPTK 4 on Metal 3 instead of Metal 4. Keep it on with macOS 27 (Golden Gate) if menus look purple or see-through. Applies on the next launch.",
                 isOn: Binding(get: { model.metal3Fallback }, set: model.setMetal3Fallback), more: SettingsHelp.metal3)
                 .disabled(!model.canOperate)

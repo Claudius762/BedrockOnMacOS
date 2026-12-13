@@ -61,6 +61,21 @@ See [optional enhancements](optional-enhancements.md) for client mods and RTX
 presets. The signed archives themselves and real-game compatibility must be
 validated before distributing a release built from these changes.
 
+## GPTK 4 on FEX
+
+`fex-d3dmetal` is Apple's arm64 D3DMetal (Game Porting Toolkit 4 beta 4), which Blockintosh Wine's ntdll loads itself
+(`GRAPHICS_BACKEND=d3dmetal`, `D3DMETAL_RUNTIME_DIR`). It uses the GPTK preferences: `gptk4RayTracing`, `gptkDLSS`,
+`gptkDLSSQuality`, `gptkMetalFXScale` and the Metal 3 fallback.
+
+- **DLSS:** beta 4 turns DLSS on only when `nvngx_dlss.dll` is beside the program, on Rosetta too; without it NGX
+  answers `0xBAD00004` (feature not found). Earlier betas and GPTK 3 didn't look. Minecraft ships none, so the launcher
+  puts an empty one in the launch's temporary folder (`launcher_metalfx.stage_feature_module`).
+- **Spatial upscaling:** FEX's Wine divides the display for D3DMetal only with `GRAPHICS_BACKEND` unset,
+  `ACTIVE_GRAPHICS_BACKEND=d3dmetal` and the factor in `MULLION_CONFIG` (`launcher_graphics.fex_gptk_display`).
+
+Check it without Minecraft with `scripts/probe-gptk-dlss-quality.py --backend fex-d3dmetal` and
+`scripts/probe-graphics.py --fex --backend fex-d3dmetal`.
+
 ## FEX advanced graphics
 
 - **RTX ray tracing (experimental):** on Mullion, exposes Mullion's DXR

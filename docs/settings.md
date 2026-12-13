@@ -101,8 +101,8 @@ Minecraft's Intel code for Apple silicon.
   be installed; if it isn't, Play tells you to run
   `softwareupdate --install-rosetta` in Terminal.
 - **FEX** is an open-source translator that comes inside Blockintosh Wine. Wine
-  runs natively on Apple silicon and FEX translates only the game, with Mullion
-  or VKD3D-Proton for graphics. It needs macOS 27 or later and nothing else; on
+  runs natively on Apple silicon and FEX translates only the game, with Mullion,
+  VKD3D-Proton or GPTK 4 for graphics. It needs macOS 27 or later and nothing else; on
   an older macOS its button is greyed out and Blockintosh uses Rosetta.
 
 The runtime is for every profile and applies from the next launch. Each runtime
@@ -138,6 +138,7 @@ On **FEX**:
 |---|---|---|
 | Mullion | macOS 27 | Blockintosh's own DirectX 12 renderer on Metal. New profiles start on it. Experimental: if Minecraft won't start, try VKD3D-Proton. |
 | VKD3D-Proton | macOS 27 | Turns DirectX 12 into Vulkan, which MoltenVK runs on Metal. Profiles from earlier Blockintosh versions keep it until you change it. |
+| GPTK 4 | macOS 27 | Apple's Game Porting Toolkit 4 for Apple silicon, with DirectX 12 and 11. It shares its ray tracing, DLSS, upscaling and Metal 3 fallback settings with GPTK 4 on Rosetta. Experimental: if Minecraft won't start, try Mullion. |
 
 Both FEX renderers share FEX's ray tracing, DLSS and upscaling settings.
 
@@ -361,6 +362,9 @@ runtime, renderer and Metal HUD setting at the time you make it; make a new one
 after changing them.
 
 ## Java Edition
+
+Settings → **Graphics** switches the selected installation between WineMetalGL (OpenGL 4.6 on Metal),
+Vulkan (Minecraft 26.2 and later) and Apple's OpenGL. Each installation keeps its own.
 
 Java Edition's **Settings** tab. They're defaults for every installation; an installation's own
 settings win.

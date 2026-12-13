@@ -396,8 +396,13 @@ final class LauncherModel: ObservableObject {
     var automaticMetalFXInput: Bool {
         (engine == Self.fexEngineID && ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) && fexMetalFXScale != "off") ||
         (engine == Self.engineID && graphicsBackend == "dxmt" && mullionMetalFXScale != "off") ||
-        (engine == Self.engineID && ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) && gptkMetalFXScale != "off")
+        (gptkSelected && gptkMetalFXScale != "off")
     }
+    /// GPTK 4 or 3 on Rosetta, or GPTK 4 on FEX: they share the profile's GPTK settings (launcher_metalfx)
+    var gptkSelected: Bool {
+        engine == Self.engineID && ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) || engine == Self.fexEngineID && graphicsBackend == "fex-d3dmetal"
+    }
+    var gptk4Selected: Bool { gptkSelected && graphicsBackend != "d3dmetal-gptk3" }
     @Published private(set) var graphicsBackend = LauncherModel.compiledForIntel ? "intel-dxvk" : "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     /// Blockintosh Intel.app is this code built for x86_64; its backend says so too (status intelBuild), which also
@@ -1863,22 +1868,22 @@ final class LauncherModel: ObservableObject {
         changeArkeSetting(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion DLSS via MetalFX")
     }
     func setGPTKMetalFXScale(_ scale: String) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
+        guard canOperate, gptkSelected,
               ["off", "1.5", "1.75", "2"].contains(scale) else { return }
         changeArkeSetting(["gptk-metalfx-setting", "--scale", scale], label: "Saving GPTK MetalFX scale")
     }
     func setGPTKMetalFXSharpness(_ sharpness: String) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
+        guard canOperate, gptkSelected,
               ["auto", "0", "10", "15", "25"].contains(sharpness) else { return }
         changeArkeSetting(["gptk-metalfx-setting", "--sharpness", sharpness], label: "Saving GPTK MetalFX sharpening")
     }
     func setGPTKRayTracing(_ enabled: Bool) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
+        guard canOperate, gptkSelected else { return }
         changeArkeSetting(["gptk-rtx-setting", "--backend", graphicsBackend, "--enabled", enabled ? "on" : "off"],
-            label: "Saving " + (graphicsBackend == "d3dmetal" ? "GPTK 4" : "GPTK 3") + " ray tracing")
+            label: "Saving " + (gptk4Selected ? "GPTK 4" : "GPTK 3") + " ray tracing")
     }
     func setGPTKDLSS(_ enabled: Bool) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
+        guard canOperate, gptkSelected else { return }
         changeArkeSetting(["gptk-dlss-setting", "--enabled", enabled ? "on" : "off"], label: "Saving GPTK DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {

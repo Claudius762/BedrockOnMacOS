@@ -386,6 +386,15 @@ final class JavaEditionModel: ObservableObject {
         }
     }
 
+    /// Settings' Graphics panel: one installation's renderer alone. Why it wasn't saved, if it wasn't.
+    func setRenderer(_ renderer: String, for instance: JavaInstance) async -> String? {
+        do {
+            _ = try await request(["java-instance-edit", "--instance", instance.id, "--renderer", renderer], as: JavaInstance.self)
+            await refresh()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
     func save(_ instance: JavaInstance, name: String, game: String, loader: String, loaderVersion: String?, addons: [String],
               addonVersions: [String: String] = [:], memory: Int?, renderer: String, width: Int?, height: Int?, jvmArguments: [String], account: String?) async -> Bool {
         var arguments = ["java-instance-edit", "--instance", instance.id, "--name", name, "--game", game, "--loader", loader,

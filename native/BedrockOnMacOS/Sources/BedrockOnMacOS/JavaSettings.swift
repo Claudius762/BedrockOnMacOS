@@ -78,6 +78,7 @@ struct JavaSettingsPanels: View {
 
     var body: some View {
         VStack(spacing: 20) {
+            graphicsPanel
             memoryPanel
             argumentsPanel
             windowPanel
@@ -90,10 +91,80 @@ struct JavaSettingsPanels: View {
             await java.loadSettings()
             take(java.settings)
             loaded = java.settings != nil
+            // the installations, when Settings opens before Java's Play page
+            if java.status == nil { await java.refresh() }
+            // which versions have Vulkan and WineMetalGL, for the Graphics panel
+            if java.versions.isEmpty { await java.loadVersions(snapshots: false, old: false) }
         }
     }
 
     // MARK: Panels
+
+    /// The selected installation's renderer, as its own settings show it: each installation keeps its own.
+    private var graphicsPanel: some View {
+        LauncherPanel(title: "GRAPHICS", badge: java.selectedInstance.map { rendererTitle($0.renderer ?? "winemetalgl") }) {
+            if let instance = java.selectedInstance {
+                let version = java.versions.first { $0.id == instance.game }
+                let vulkan = java.status?.vulkan == true && version?.vulkan != false
+                let chosen = instance.renderer ?? "winemetalgl"
+                if java.instances.count > 1 {
+                    HStack {
+                        Text("Installation").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Picker("Installation", selection: Binding(get: { instance.id }, set: { java.selectedInstanceID = $0 })) {
+                            ForEach(java.instances) { Text($0.name).tag($0.id) }
+                        }.labelsHidden().frame(width: 230)
+                    }
+                    LauncherDivider()
+                }
+                HStack(spacing: 8) {
+                    rendererButton("WineMetalGL", "winemetalgl", chosen: chosen, instance: instance)
+                    rendererButton("Vulkan", "vulkan", chosen: chosen, instance: instance).disabled(!vulkan)
+                    rendererButton("Apple OpenGL", "apple", chosen: chosen, instance: instance)
+                }
+                switch chosen {
+                case "vulkan": LauncherNote("Minecraft’s own newer renderer, on the MoltenVK in Blockintosh Wine. Mojang still calls it experimental, and mods that draw with OpenGL can fail on it.")
+                case "apple": LauncherNote("The Mac’s own OpenGL 4.1. Try it if a version or mod misbehaves on WineMetalGL.")
+                default: LauncherNote("OpenGL 4.6 on Metal, so shader packs get their full features.")
+                }
+                if java.status?.vulkan == false, let reason = java.status?.vulkanReason {
+                    LauncherNote(reason)
+                } else if !vulkan {
+                    LauncherNote("Vulkan needs Minecraft 26.2 or later; " + instance.name + " plays Minecraft " + instance.game + ".")
+                }
+                if let version, !version.winemetalgl {
+                    LauncherNote("Minecraft " + version.id + " uses LWJGL 2, so it plays with Apple’s OpenGL.")
+                }
+                LauncherNote("For " + instance.name + ", from its next launch. Each installation keeps its own renderer.")
+                problem("graphics")
+            } else if java.status == nil {
+                LauncherNote("Loading your installations…")
+            } else {
+                LauncherNote("Add an installation first. Each one keeps its own renderer: WineMetalGL, Vulkan or Apple’s OpenGL.")
+            }
+        }
+    }
+
+    private func rendererTitle(_ renderer: String) -> String {
+        ["vulkan": "Vulkan", "apple": "Apple OpenGL"][renderer] ?? "WineMetalGL"
+    }
+
+    private func rendererButton(_ title: String, _ renderer: String, chosen: String, instance: JavaInstance) -> some View {
+        let selected = renderer == chosen
+        return Button {
+            Task { problems["graphics"] = await java.setRenderer(renderer, for: instance) }
+        } label: {
+            HStack(spacing: 7) {
+                if selected { Image(systemName: "checkmark") }
+                Text(title).font(.system(size: 12, weight: .semibold))
+            }.frame(maxWidth: .infinity).padding(.vertical, 11)
+                .foregroundStyle(selected ? LauncherTheme.mint : LauncherTheme.muted)
+                .background(selected ? LauncherTheme.mint.opacity(0.1) : Color.white.opacity(0.025))
+                .clipShape(RoundedRectangle(cornerRadius: LauncherLook.radius(11, 4)))
+                .overlay(RoundedRectangle(cornerRadius: LauncherLook.radius(11, 4)).strokeBorder(selected ? LauncherTheme.mint.opacity(0.4) : Color.white.opacity(0.08)))
+        }.buttonStyle(.plain).launcherDisabledLook()
+            .accessibilityValue(selected ? "Selected" : "Not selected")
+    }
 
     private var memoryPanel: some View {
         LauncherPanel(title: "JAVA & MEMORY", badge: String(format: "%.1f GB", memory / 1024)) {

@@ -83,11 +83,11 @@ LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
 DUNGEONS_COMPAT = ROOT / 'artifacts/dll-injector/dungeons_version.dll'
 LEGENDS_COMPAT = ROOT / 'artifacts/dll-injector/legends_d3d12.dll'
-GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
+GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'fex-d3dmetal')
 # Renderers: Dungeons is D3D11 (Unreal Engine 4); Dungeons II is D3D12 (its Agility SDK ships beside it).
 ROSETTA_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
-FEX_BACKENDS = {'dungeons': ('fex-mullion',), 'dungeons2': ('fex-vkd3d', 'fex-mullion'),
-                'legends': ('fex-vkd3d', 'fex-mullion')}
+FEX_BACKENDS = {'dungeons': ('fex-mullion', 'fex-d3dmetal'), 'dungeons2': ('fex-vkd3d', 'fex-mullion', 'fex-d3dmetal'),
+                'legends': ('fex-vkd3d', 'fex-mullion', 'fex-d3dmetal')}
 DEFAULT_BACKEND = 'd3dmetal-gptk3'
 # Game hosts: the Dock app each game runs as, per lane (scripts/build-game-host.py --dungeons)
 HOST_NAMES = {('dungeons', 'rosetta'): 'MinecraftDungeonsGameHost.app', ('dungeons', 'fex'): 'MinecraftDungeonsFEXGameHost.app',
@@ -476,7 +476,7 @@ def environment(game, backend, prefix):
                    GST_PLUGIN_SCANNER_1_0=str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner'))
     else:
         env['WINEMSYNC'] = '0'
-    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+    if backend in GPTK_BACKENDS:
         # GPTK keeps its own identity (AMD Compatibility Mode), as for Bedrock without GPTK DLSS
         env['D3DM_VENDOR_ID'] = '0x1002'
     env.update(WINEPREFIX=str(prefix), BOM_CPU_RUNTIME=runtime_id(backend), BOM_GRAPHICS_BACKEND=backend,
@@ -680,7 +680,7 @@ def renderer_settings(game, profile, env, prefix, backend):
     """The profile's MetalFX spatial upscaling and sharpening for the renderer, as Bedrock and Windows 10 Edition use
     them. Ray tracing and DLSS stay off: they belong to Minecraft's own RTX renderer."""
     import launcher_graphics as graphics
-    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+    if backend in GPTK_BACKENDS:
         import launcher_metalfx as gptk
         gptk.configure_launch(profile, env, backend)
         if env.get('BOM_METALFX_SPATIAL_FACTOR'):

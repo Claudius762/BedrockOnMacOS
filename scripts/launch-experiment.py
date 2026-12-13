@@ -104,20 +104,20 @@ def main(launch_context):
     wine = args.wine.resolve() if args.wine else engine / "bin/wine"
     graphics = args.graphics or ("builtin" if fex or args.experimental_vkd3d_runtime else launcher_graphics.DEFAULT)
     if args.engine == metalsharp.ENGINE:
-        if args.graphics not in (None, 'fex-vkd3d', 'fex-mullion'):
-            parser.error('MetalSharp FEX requires its matched VKD3D graphics')
+        if args.graphics not in (None, *launcher_graphics.FEX_BACKENDS):
+            parser.error('MetalSharp FEX requires its matched graphics')
         graphics = args.graphics or 'fex-vkd3d'
-    elif graphics in ('fex-vkd3d', 'fex-mullion'):
+    elif graphics in launcher_graphics.FEX_BACKENDS:
         parser.error('ARM64 graphics requires --engine metalsharp-fex')
     if graphics == 'dxmt' and args.wine_dllpath:
         parser.error('Mullion requires its matched runtime stack; custom DLL paths are unavailable')
     if args.gptk4_metal4 and (not args.prefix or graphics != 'd3dmetal'):
         parser.error('--gptk4-metal4 requires an explicit test prefix and GPTK 4 graphics')
-    if args.gptk_dxr and graphics not in ('d3dmetal', 'd3dmetal-gptk3'):
+    if args.gptk_dxr and graphics not in launcher_graphics.GPTK_BACKENDS:
         parser.error('--gptk-dxr requires GPTK graphics')
     if args.gptk_dlss:
         args.metalfx = args.metalfx_nvidia = True
-    if args.metalfx and (not args.prefix or graphics not in ('d3dmetal', 'd3dmetal-gptk3') or args.wine_dllpath or args.disable_d3d12 or args.experimental_vkd3d_runtime):
+    if args.metalfx and (not args.prefix or graphics not in launcher_graphics.GPTK_BACKENDS or args.wine_dllpath or args.disable_d3d12 or args.experimental_vkd3d_runtime):
         parser.error('--metalfx requires an explicit test prefix and a complete GPTK D3D12 stack')
     if args.metalfx_nvidia and not args.metalfx:
         parser.error('--metalfx-nvidia requires --metalfx')
@@ -254,17 +254,17 @@ def main(launch_context):
         overrides.extend(plan['overrides'])
         print('Graphics stack:', plan['description'], flush=True)
         env.pop('BOM_METAL_SHADOW_HEAPS', None)
-        if graphics in ('d3dmetal', 'd3dmetal-gptk3') and not args.metalfx_nvidia:
+        if graphics in launcher_graphics.GPTK_BACKENDS and not args.metalfx_nvidia:
             # Blockintosh Wine shows a game that comes with DLSS an NVIDIA GPU, D3DMetal's included (D3DM_VENDOR_ID),
             # and with an NVIDIA GPU Minecraft's ray tracing turns on its own DLSS upscaling. Without the profile's
             # GPTK DLSS, GPTK keeps its own identity (AMD Compatibility Mode), so the game renders at the size it is
             # shown and MetalFX spatial upscaling alone scales it.
             env['D3DM_VENDOR_ID'] = '0x1002'
-        if graphics == 'd3dmetal' and args.gptk_dxr == 'on':
+        if graphics in launcher_graphics.GPTK4_BACKENDS and args.gptk_dxr == 'on':
             # GPTK 4 places acceleration structures and private buffers in shared heaps, which hold neither: the Metal
             # helper makes them in a private twin of the heap (native/metal_shadow_heaps.m)
             env['BOM_METAL_SHADOW_HEAPS'] = '1'
-        if env.get('BOM_METALFX_SPATIAL_FACTOR') and graphics in ('d3dmetal', 'd3dmetal-gptk3'):
+        if env.get('BOM_METALFX_SPATIAL_FACTOR') and graphics in launcher_graphics.GPTK_BACKENDS:
             # the Metal helper upscales the frames D3DMetal presents through Metal 3 command buffers
             env['D3DM_MTL4'] = '0'
             print('MetalFX spatial upscaling: ' + env['BOM_METALFX_SPATIAL_FACTOR'] + 'x; automatic input resolution = output / ' +

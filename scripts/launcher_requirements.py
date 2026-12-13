@@ -34,7 +34,7 @@ def require_game_macos(backend='d3dmetal'):
     if platform.system() != 'Darwin':
         return
     minimum, supported = minimum_game_macos(backend), game_macos_supported(backend)
-    if backend in ('fex-vkd3d', 'fex-mullion'):
+    if backend.startswith('fex-'):
         if not supported:
             raise RuntimeError(f'The FEX runtime requires macOS {minimum} or later. Select Rosetta in Settings → Runtime.')
         import launcher_metalsharp

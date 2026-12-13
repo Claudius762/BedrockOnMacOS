@@ -1197,7 +1197,7 @@ def main():
                     print('GPTK MetalFX sharpening saved for this profile: ' + ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') + '. Applies on the next launch.', flush=True)
             elif args.command == 'gptk-rtx-setting':
                 gptk_metalfx.save_ray_tracing(args.profile, args.backend, args.enabled == 'on')
-                print(('GPTK 4' if args.backend == 'd3dmetal' else 'GPTK 3') + ' ray tracing ' +
+                print(('GPTK 3' if args.backend == 'd3dmetal-gptk3' else 'GPTK 4') + ' ray tracing ' +
                       ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
             elif args.command == 'gptk-dlss-setting':
                 gptk_metalfx.save(args.profile, args.enabled == 'on')
@@ -1395,7 +1395,7 @@ def main():
                                  dll_injection.directx11(prefix, args.game_dir.resolve()))
                     if directx11 and selected_backend not in dll_injection.DIRECTX11_BACKENDS:
                         print('DLL injection: this renderer has no DirectX 11 mode, so Minecraft starts with DirectX 12. '
-                              'Choose GPTK in Settings → Runtime for DirectX 11.', flush=True)
+                              'Choose Rosetta with GPTK in Settings → Runtime for DirectX 11.', flush=True)
                         directx11 = False
                     if directx11:
                         command.append('--disable-d3d12')
