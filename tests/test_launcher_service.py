@@ -134,16 +134,22 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn('Downloaded:', output.getvalue())
 
     def test_authentication_failure_even_with_zero_exit_never_prepares_runtime(self):
-        for code in (0, 101):
+        # A failed exit forgets the refused Store session. store_forget is always replaced here: the real one deletes
+        # the default Store sign-in from the Keychain of whoever runs the tests.
+        for code, forgotten, message in ((0, True, 'Open Microsoft Store sign-in'),
+                                         (101, True, 'expired sign-in was removed: choose Play again'),
+                                         (101, False, 'Open Microsoft Store sign-in')):
             def download(command, *, on_line, **kwargs):
                 on_line('Failed to authenticate Xbox user: reqwest::Error { kind: Status(400, None) }\n')
                 return code
-            with self.subTest(code=code), \
+            with self.subTest(code=code, forgotten=forgotten), \
                     patch.object(service, 'ARTIFACTS', self.path.parent), \
+                    patch.object(service.accounts, 'store_forget', return_value=forgotten) as forget, \
                     patch.object(service, 'run_streamed', side_effect=download) as run, \
                     contextlib.redirect_stdout(io.StringIO()):
-                with self.assertRaisesRegex(RuntimeError, 'Open Microsoft Store sign-in'):
+                with self.assertRaisesRegex(RuntimeError, message):
                     service.install_build('release', 'latest', self.path.parent, 'mcsoda-x64', 'd3dmetal', {})
+            self.assertEqual(forget.call_count, 1 if code else 0)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][1], 'streaming')
 
