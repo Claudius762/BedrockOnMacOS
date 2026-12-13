@@ -83,11 +83,11 @@ LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
 DUNGEONS_COMPAT = ROOT / 'artifacts/dll-injector/dungeons_version.dll'
 LEGENDS_COMPAT = ROOT / 'artifacts/dll-injector/legends_d3d12.dll'
-GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
+GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'fex-d3dmetal')
 # Renderers: Dungeons is D3D11 (Unreal Engine 4); Dungeons II is D3D12 (its Agility SDK ships beside it).
 ROSETTA_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
-FEX_BACKENDS = {'dungeons': ('fex-mullion',), 'dungeons2': ('fex-vkd3d', 'fex-mullion'),
-                'legends': ('fex-vkd3d', 'fex-mullion')}
+FEX_BACKENDS = {'dungeons': ('fex-mullion', 'fex-d3dmetal'), 'dungeons2': ('fex-vkd3d', 'fex-mullion', 'fex-d3dmetal'),
+                'legends': ('fex-vkd3d', 'fex-mullion', 'fex-d3dmetal')}
 DEFAULT_BACKEND = 'd3dmetal-gptk3'
 # Game hosts: the Dock app each game runs as, per lane (scripts/build-game-host.py --dungeons)
 HOST_NAMES = {('dungeons', 'rosetta'): 'MinecraftDungeonsGameHost.app', ('dungeons', 'fex'): 'MinecraftDungeonsFEXGameHost.app',
@@ -398,8 +398,19 @@ def game_running(game):
     return result.returncode == 0
 
 
-def running_games():
-    """The games running now, for the launcher's Stop buttons (launcher status) and the mods page."""
+def launched_marker(game):
+    """A file there while a game play() started runs: the status poll checks only those games."""
+    return STATE / 'launched' / game
+
+
+def running_games(launched_only=False):
+    """The games running now, for the launcher's Stop buttons (launcher status) and the mods page. launched_only, for
+    the launcher's status poll: only games started from here, or any while Blockintosh's own Steam runs (a game
+    started from Steam itself), as each check is a scan of every process, every few seconds of a Bedrock session."""
+    if launched_only:
+        import launcher_steam
+        steam = launcher_steam.session_running()
+        return [game for game in GAMES if (steam or launched_marker(game).exists()) and game_running(game)]
     return [game for game in GAMES if game_running(game)]
 
 
@@ -465,7 +476,7 @@ def environment(game, backend, prefix):
                    GST_PLUGIN_SCANNER_1_0=str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner'))
     else:
         env['WINEMSYNC'] = '0'
-    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+    if backend in GPTK_BACKENDS:
         # GPTK keeps its own identity (AMD Compatibility Mode), as for Bedrock without GPTK DLSS
         env['D3DM_VENDOR_ID'] = '0x1002'
     env.update(WINEPREFIX=str(prefix), BOM_CPU_RUNTIME=runtime_id(backend), BOM_GRAPHICS_BACKEND=backend,
@@ -669,7 +680,7 @@ def renderer_settings(game, profile, env, prefix, backend):
     """The profile's MetalFX spatial upscaling and sharpening for the renderer, as Bedrock and Windows 10 Edition use
     them. Ray tracing and DLSS stay off: they belong to Minecraft's own RTX renderer."""
     import launcher_graphics as graphics
-    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+    if backend in GPTK_BACKENDS:
         import launcher_metalfx as gptk
         gptk.configure_launch(profile, env, backend)
         if env.get('BOM_METALFX_SPATIAL_FACTOR'):
@@ -967,9 +978,16 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
               (' (Xbox Game Pass).' if record.get('store') == 'gamepass' else '.'), flush=True)
         command = store.licensed(command, env, profile, record, folder, folder / shipping.parent)
     launcher_quit.consume(prefix)   # forget an earlier quit request
+    launched = launched_marker(game)
+    try:
+        launched.parent.mkdir(parents=True, exist_ok=True)
+        launched.touch()
+    except OSError:
+        pass
     try:
         code = run_streamed(command, env=env, cwd=str(folder / shipping.parent))
     finally:
+        launched.unlink(missing_ok=True)
         if renewal is not None:
             renewal.stop()
         if broker is not None:

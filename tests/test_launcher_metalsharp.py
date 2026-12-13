@@ -134,7 +134,8 @@ class RuntimeRendererSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(profiles, 'DATA', Path(folder)):
             identifier = profiles.create_profile('Legacy FEX')['id']
             graphics.save_settings(identifier, {'graphicsBackend': 'fex-mullion', 'future': True})
-            self.assertEqual(graphics.read_backend(identifier), 'd3dmetal')
+            with patch.object(graphics, 'game_macos_supported', return_value=True):
+                self.assertEqual(graphics.read_backend(identifier), 'd3dmetal')
             self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')
             graphics.save_backend(identifier, 'd3dmetal-gptk3')
             self.assertEqual(graphics.read_fex_backend(identifier), 'fex-mullion')

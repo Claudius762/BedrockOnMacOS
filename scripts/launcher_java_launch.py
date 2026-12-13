@@ -220,6 +220,8 @@ def command(record, info, java, credentials, renderer, server=None, options=None
         if width and height:
             game += ['--width', str(width), '--height', str(height)]
     game = _strip_unresolved(game)
+    if '--graphicsBackend' not in game:
+        game += glue.game_arguments(info, renderer)
     if server:
         game = _join_arguments(game, server)
     if options.get('fullscreen') and not own_size and '--fullscreen' not in game:
@@ -305,6 +307,7 @@ def play(identifier, credentials, emit=None, wait=True, server=None):
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith(('PYTHON', 'DYLD_', 'BOM_', 'WINE', 'SSL_CERT'))}
     environment.update(options['environment'])
+    environment.update(glue.environment(renderer, environment))
     environment['JAVA_HOME'] = str(Path(java).parents[1])
     # what Prism, MultiMC and the Modrinth App give their commands
     environment.update(INST_ID=record['id'], INST_NAME=record.get('name') or '', INST_DIR=str(game_dir.parent),
@@ -313,8 +316,7 @@ def play(identifier, credentials, emit=None, wait=True, server=None):
     if code:
         raise RuntimeError('The pre-launch command in Java settings failed (exit ' + str(code) + '), so Minecraft '
                            'didn\'t start.')
-    print('Minecraft ' + info['id'] + ' with ' + ('WineMetalGL (OpenGL 4.6)' if renderer == 'winemetalgl'
-                                                 else 'Apple OpenGL') + ', Java at ' + str(java), flush=True)
+    print('Minecraft ' + info['id'] + ' with ' + glue.NAMES[renderer] + ', Java at ' + str(java), flush=True)
     with (logs / 'blockintosh-launch.log').open('w') as log:
         log.write(' '.join(redacted) + '\n\n')
         log.flush()

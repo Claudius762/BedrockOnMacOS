@@ -35,9 +35,9 @@ GROUPS = (('memory',), ('java',), ('jvmArguments',), ('environment',), ('width',
 VARIABLE = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,127}')
 # set by the launch itself, or able to load code into Java
 RESERVED = ('JAVA_HOME', 'INST_ID', 'INST_NAME', 'INST_DIR', 'INST_MC_DIR', 'INST_JAVA')
-# the launch's own: classpath, natives, OpenGL library, log config and the memory setting
+# the launch's own: classpath, natives, OpenGL and Vulkan libraries, log config and the memory setting
 OWN_ARGUMENTS = ('-cp', '-classpath', '-Djava.library.path', '-Dorg.lwjgl.opengl.libname', '-Dorg.lwjgl.glfw.libname',
-                 '-Dorg.lwjgl.sdl.libname', '-Dlog4j.configurationFile')
+                 '-Dorg.lwjgl.sdl.libname', '-Dorg.lwjgl.vulkan.libname', '-Dlog4j.configurationFile')
 
 
 def checked_arguments(arguments):

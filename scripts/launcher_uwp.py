@@ -107,11 +107,13 @@ def resolve_backend(backend, *, announce=False):
             print(message, flush=True)
     if backend in BACKENDS and rosetta_available():
         return backend
-    if backend in ('fex-mullion', 'fex-vkd3d') and fex_available():
+    if str(backend).startswith('fex-') and fex_available():
         if backend == 'fex-vkd3d':
             say('Windows 10 Edition renders with D3D11, which VKD3D-Proton doesn\'t provide; using FEX with Mullion.')
+        elif backend != FEX_DEFAULT_BACKEND:
+            say('Windows 10 Edition uses Mullion on FEX.')
         return FEX_DEFAULT_BACKEND
-    if backend in ('fex-mullion', 'fex-vkd3d'):
+    if str(backend).startswith('fex-'):
         say('This build has no FEX Windows 10 Edition components; using Rosetta with GPTK 3 instead.')
     elif backend and backend != DEFAULT_BACKEND:
         say('Windows 10 Edition runs on GPTK 4, GPTK 3 or Mullion; using GPTK 3 instead of ' + backend + '.')

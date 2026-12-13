@@ -6,16 +6,20 @@ import SwiftUI
 
 extension LauncherPage {
     /// The game's tabs, in the header's order; the other pages sit at the bottom of the sidebar.
-    static let gameTabs: [LauncherPage] = [.play, .builds, .worlds, .mods, .profiles]
+    static let gameTabs: [LauncherPage] = [.play, .builds, .worlds, .mods, .profiles, .gameSettings]
     static let launcherPages: [LauncherPage] = [.accounts, .activity, .settings]
     var isGameTab: Bool { Self.gameTabs.contains(self) || isJavaOnly }
     /// Java Edition's own tabs, which Bedrock and the Navigate menu leave out
     var isJavaOnly: Bool { self == .resourcePacks || self == .shaders }
+    /// The Navigate menu's name, which tells the two settings pages apart.
+    var menuTitle: String { self == .settings ? "General Settings" : rawValue }
     /// The tab's label: Builds are the launcher's "Installations".
     var tabTitle: String {
         switch self {
         case .builds: "Installations"
         case .activity: "Launch activity"
+        case .settings: "General settings"
+        case .gameSettings: "Settings"
         default: rawValue
         }
     }

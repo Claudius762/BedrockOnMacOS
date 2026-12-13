@@ -51,10 +51,10 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         }
     }
     /// Bedrock has the launcher's own tabs; Dungeons and Dungeons II show Play, Mods (DungeonsModsPage) and Manage
-    /// installation (GameInstallation.swift), Legends Play and Manage installation.
+    /// installation (GameInstallation.swift), Legends Play and Manage installation. Every game ends with its Settings.
     var isPlayable: Bool { self == .bedrock }
     /// Java Edition: Play, Installations, Mods, Resource Packs and Shader Packs (JavaEdition.swift, JavaContentPage.swift).
-    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : self == .java ? [.play, .builds, .mods, .resourcePacks, .shaders] : hasMods ? [.play, .mods, .builds] : [.play, .builds] }
+    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : self == .java ? [.play, .builds, .mods, .resourcePacks, .shaders, .gameSettings] : hasMods ? [.play, .mods, .builds, .gameSettings] : [.play, .builds, .gameSettings] }
     var hasMods: Bool { self == .dungeons || self == .dungeons2 }
     /// Dungeons, Dungeons II and Legends: one installation each, managed on its own tab (the Builds page's slot)
     var managesInstallation: Bool { self == .dungeons || self == .dungeons2 || self == .legends }
@@ -66,7 +66,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
     var modProvider: String { self == .dungeons2 ? "NEXUS MODS" : "CURSEFORGE" }
 }
 
-/// The game selected in the sidebar, for pages shared by all games (Settings).
+/// The game selected in the sidebar, for pages shared by all games (GameSettingsPage).
 private struct LauncherGameKey: EnvironmentKey { static let defaultValue: LauncherGame = .bedrock }
 extension EnvironmentValues {
     var launcherGame: LauncherGame {
@@ -426,7 +426,7 @@ struct GameSlotPage: View {
                         Button { model.playDungeons(game) } label: {
                             HStack(spacing: 10) {
                                 if model.busy { LauncherProgressRing(symbol: "play.fill", tint: .white, size: 20) }
-                                Text(model.busy ? "WORKING" : "PLAY")
+                                Text(model.closingGame(game.rawValue) ? "CLOSING…" : model.busy ? "WORKING" : "PLAY")
                             }.frame(width: 236, height: 52)
                         }.buttonStyle(PlayButtonStyle()).disabled(!model.canOperate)
                             .help("Launch " + game.accessibilityName + " from your installation")
@@ -598,7 +598,7 @@ struct ClassicGamePage: View {
                 Button { model.playDungeons(game) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "play.circle.fill").font(.system(size: 13))
-                        Text(model.busy ? "WORKING" : "PLAY")
+                        Text(model.closingGame(game.rawValue) ? "CLOSING…" : model.busy ? "WORKING" : "PLAY")
                     }.padding(.vertical, 3)
                 }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate)
                     .help("Launch " + game.accessibilityName + " from your installation")

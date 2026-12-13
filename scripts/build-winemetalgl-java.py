@@ -14,8 +14,8 @@ whose headers the glue is compiled against (the versions LWJGL ships), and LWJGL
 The real libraries are not shipped: at launch the glue sits beside the game's own LWJGL library.
 
 Shader packs are told the system by Iris, and take macOS to mean Apple's OpenGL 4.1. A small Java agent
-(native/java_shader_os) has Iris tell them Windows while WineMetalGL renders. It is the file proposed to WineMetalGL
-for its Minecraft glue, kept here until the pinned commit has it. Building it needs a JDK 9 or later (JAVA_HOME, or
+(native/java_shader_os) has Iris tell them Windows while WineMetalGL renders. It is the file in
+WineMetalGL's own Minecraft glue, kept here too so that its tests need no WineMetalGL checkout. Building it needs a JDK 9 or later (JAVA_HOME, or
 the one /usr/libexec/java_home finds); the agent itself runs on Java 8 and later.
 
 Output (ad-hoc signed; release packaging signs them with the Developer ID):

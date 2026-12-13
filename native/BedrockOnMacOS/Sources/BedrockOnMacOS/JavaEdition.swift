@@ -134,6 +134,9 @@ struct JavaStatus: Decodable {
     let intel: Bool
     let winemetalgl: Bool
     var winemetalglReason: String? = nil
+    /// Minecraft's own Vulkan renderer (26.2 and later) on Blockintosh Wine's MoltenVK
+    var vulkan: Bool? = nil
+    var vulkanReason: String? = nil
     let instances: [JavaInstance]
     var accounts: JavaAccounts
     var running: Running? = nil
@@ -145,6 +148,7 @@ struct JavaVersion: Decodable, Identifiable, Hashable {
     let type: String
     var releaseTime: String? = nil
     let winemetalgl: Bool
+    var vulkan: Bool? = nil
 }
 
 struct JavaVersionList: Decodable {
@@ -201,7 +205,7 @@ final class JavaEditionModel: ObservableObject {
     @Published var error: String?
     /// the latest step of an operation ("Downloading 51 files…"), for a sheet that shows it
     @Published var stepMessage: String?
-    /// Java settings (Settings, with Java Edition selected) and the Java versions Blockintosh has downloaded
+    /// Java settings (Java Edition's Settings tab) and the Java versions Blockintosh has downloaded
     @Published var settings: JavaSettings?
     @Published var runtimes: [String: JavaRuntime] = [:]
     @Published var selectedInstanceID: String? = UserDefaults.standard.string(forKey: "javaInstance") {
@@ -382,6 +386,15 @@ final class JavaEditionModel: ObservableObject {
         }
     }
 
+    /// Settings' Graphics panel: one installation's renderer alone. Why it wasn't saved, if it wasn't.
+    func setRenderer(_ renderer: String, for instance: JavaInstance) async -> String? {
+        do {
+            _ = try await request(["java-instance-edit", "--instance", instance.id, "--renderer", renderer], as: JavaInstance.self)
+            await refresh()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
     func save(_ instance: JavaInstance, name: String, game: String, loader: String, loaderVersion: String?, addons: [String],
               addonVersions: [String: String] = [:], memory: Int?, renderer: String, width: Int?, height: Int?, jvmArguments: [String], account: String?) async -> Bool {
         var arguments = ["java-instance-edit", "--instance", instance.id, "--name", name, "--game", game, "--loader", loader,
@@ -538,6 +551,8 @@ final class JavaEditionModel: ObservableObject {
                     try? await Task.sleep(for: .seconds(2))
                     await refresh()
                     if running && !cancellingLaunch { operation = "Playing"; progress = nil }
+                    // the game has quit; the launch runs its post-exit command before it ends
+                    if !running && operation == "Playing" { operation = "Closing" }
                 }
             }
             _ = await stream(["java-play", "--instance", instance.id] + (server.map { ["--server", $0] } ?? [])) {
@@ -568,6 +583,15 @@ final class JavaEditionModel: ObservableObject {
         Task {
             _ = try? await data(["java-stop"])
             await refresh()
+        }
+    }
+
+    /// While a game runs that no launch here is following (it was started before the launcher opened, or Stop's one
+    /// refresh came before the game had saved and quit), the Play page checks on it, so STOP turns back into PLAY.
+    func followRunningGame() async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            if running && !busy { await refresh() }
         }
     }
 
@@ -725,6 +749,7 @@ struct JavaPlayPage: View {
         .task {
             java.attach(model)
             await java.refresh()
+            await java.followRunningGame()
         }
     }
 
@@ -771,6 +796,11 @@ struct JavaPlayPage: View {
     private var heroNote: String {
         guard let status = java.status else { return "Loading…" }
         if status.intel { return "Runs natively with Apple’s OpenGL." }
+        // versions before 26.2 set to Vulkan play with WineMetalGL (launcher_java_glue.effective)
+        if status.vulkan == true, let instance = java.selectedInstance, instance.renderer == "vulkan",
+           java.versions.first(where: { $0.id == instance.game })?.vulkan != false {
+            return "Runs natively on Apple silicon, with Vulkan on Metal through MoltenVK."
+        }
         return status.winemetalgl
             ? "Runs natively on Apple silicon, with OpenGL 4.6 on Metal through WineMetalGL."
             : (status.winemetalglReason ?? "Runs natively with Apple’s OpenGL.")
@@ -901,7 +931,7 @@ struct JavaInstallationsPage: View {
     @State private var creating = false
 
     var body: some View {
-        LauncherPageShell(title: "Installations", subtitle: "Java Edition versions, each with its own worlds, mods and settings · Prism, Modrinth, CurseForge and Minecraft Launcher instances appear here too") {
+        LauncherPageShell(title: "Installations", subtitle: "Java Edition versions, each with its own worlds, mods and settings · Prism, Modrinth, CurseForge and Minecraft Launcher instances appear here too", lockBanner: false) {
             Button { creating = true } label: { Label("NEW INSTALLATION", systemImage: "plus.circle.fill") }
                 .buttonStyle(MintButtonStyle())
             Button { Task { await java.findInstallation() } } label: { Label("Find Installation", systemImage: "folder.badge.plus") }
@@ -1007,6 +1037,8 @@ struct JavaInstanceSheet: View {
         return max(2048, min(32768, (gigabytes * 0.75).rounded(.down) * 1024))
     }
     private var selectedVersion: JavaVersion? { java.versions.first { $0.id == game } }
+    /// Whether the chosen version can play with Vulkan; one the list hasn't loaded isn't held back
+    private var vulkanPlays: Bool { java.status?.vulkan == true && selectedVersion?.vulkan != false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1140,7 +1172,14 @@ struct JavaInstanceSheet: View {
                 if instance != nil {
                     Picker("Graphics", selection: $renderer) {
                         Text("WineMetalGL (OpenGL 4.6 on Metal)").tag("winemetalgl")
+                        Text("Vulkan (MoltenVK on Metal) · Experimental").tag("vulkan").selectionDisabled(!vulkanPlays)
                         Text("Apple OpenGL 4.1").tag("apple")
+                    }
+                    LauncherNote("WineMetalGL runs OpenGL 4.6 on Metal, so shader packs get their full features. Vulkan is Minecraft’s own newer renderer, on the MoltenVK in Blockintosh Wine; Mojang still calls it experimental, and mods that draw with OpenGL can fail on it. Apple OpenGL 4.1 is the Mac’s own; try it if a version or mod misbehaves.")
+                    if java.status?.vulkan == false, let reason = java.status?.vulkanReason {
+                        LauncherNote(reason)
+                    } else if !vulkanPlays {
+                        LauncherNote("Vulkan needs Minecraft 26.2 or later." + (renderer == "vulkan" ? " This installation plays with OpenGL until then." : ""))
                     }
                     if let version = selectedVersion, !version.winemetalgl {
                         LauncherNote("Minecraft " + version.id + " uses LWJGL 2, so it plays with Apple’s OpenGL.")

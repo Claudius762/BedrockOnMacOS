@@ -61,7 +61,7 @@ Known limits:
   packs, add-ons, templates and skin packs, including through Finder's Open
   With. FEX and Rosetta share worlds and add-ons within a profile. See
   [docs/shared-minecraft-content.md](docs/shared-minecraft-content.md).
-- **Runtimes.** Blockintosh Wine 8.1 for both FEX and Rosetta. Rosetta offers
+- **Runtimes.** Blockintosh Wine 9.0 for both FEX and Rosetta. Rosetta offers
   Apple's GPTK 4 and GPTK 3 (D3DMetal) and experimental Mullion. FEX uses
   VKD3D-Proton by default, with Mullion as an alternative. Experimental RTX
   ray tracing and DLSS via MetalFX depend on the renderer and content.
@@ -123,10 +123,11 @@ included. See [docs/unified-auth.md](docs/unified-auth.md).
 |---|---|
 | Mac | Apple silicon, or an Intel Mac with `Blockintosh Intel.app` (experimental) |
 | Intel Macs | MacOS 15.0 or later. VKD3D-Proton needs an AMD GPU; DXVK also runs on Intel graphics |
-| Launcher and FEX gameplay | MacOS 15.0 or later |
+| Launcher | MacOS 15.0 or later |
+| FEX gameplay | MacOS 27.0 or later |
 | Rosetta with GPTK 3 | MacOS 15.4 or later, Rosetta installed |
 | Rosetta with GPTK 4 | MacOS 27.0 or later, Rosetta installed |
-| Mullion / VKD3D-Proton | MacOS 15.0 or later |
+| Mullion on Rosetta | MacOS 15.0 or later |
 | Game | A Microsoft account with a Minecraft for Windows license |
 | Dungeons, Dungeons II, Legends | Your own copy: Microsoft Store, Xbox Game Pass or Steam |
 
@@ -227,11 +228,14 @@ python3 scripts/install-metalsharp.py
 ```
 
 ```bash
-python3 scripts/build-gdk.py && python3 scripts/build-winrt.py && python3 scripts/build-gameinput.py
+python3 scripts/gdk_cache.py install && python3 scripts/winrt_cache.py install
 ```
 
-`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI,
-and `build-gdk.py` needs them, so check it finished before building the GDK.
+`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI.
+The last step installs the prebuilt GDK runtime and WinRT DLLs, which every
+Bedrock launch needs. Only a change to `patches/gdk`, `patches/winegdk`,
+`native/winrt` or the WineGDK pin needs them built again, with `build-gdk.py`
+and `build-winrt.py` (see [docs/beta-release.md](docs/beta-release.md)).
 
 Xbox-linked launches also need the GDK threading delegate. Download the pinned
 [GDK-Proton 10-32 archive](https://github.com/Weather-OS/GDK-Proton/releases/tag/release10-32)
