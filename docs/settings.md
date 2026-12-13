@@ -140,7 +140,7 @@ On **FEX**:
 | VKD3D-Proton | macOS 27 | Turns DirectX 12 into Vulkan, which MoltenVK runs on Metal. Profiles from earlier Blockintosh versions keep it until you change it. |
 | GPTK 4 | macOS 27 | Apple's Game Porting Toolkit 4 for Apple silicon, with DirectX 12 and 11. It shares its ray tracing, DLSS, upscaling and Metal 3 fallback settings with GPTK 4 on Rosetta. Experimental: if Minecraft won't start, try Mullion. |
 
-Both FEX renderers share FEX's ray tracing, DLSS and upscaling settings.
+Mullion and VKD3D-Proton share FEX's ray tracing, DLSS and upscaling settings.
 
 On **Blockintosh Intel**, DXVK (DirectX 11, any Intel Mac GPU) is the default.
 VKD3D-Proton (DirectX 12) is experimental and needs an AMD Radeon GPU; go back
@@ -154,7 +154,7 @@ asks you to confirm, and then stops Arke's automatic settings for that profile.
 
 Open **<renderer> settings** under the renderer buttons. What you see depends on
 the renderer: GPTK 4 and GPTK 3 share one set, Rosetta's Mullion has its own,
-and FEX's two renderers share a third. Windows 10 Edition builds and the
+and Mullion and VKD3D-Proton on FEX share a third. Windows 10 Edition builds and the
 Dungeons games only show MetalFX spatial upscaling, sharpening and the HUD.
 
 ##### Ray tracing (RTX)
@@ -171,10 +171,11 @@ To see ray tracing:
 
 | Renderer | What it does | Default |
 |---|---|---|
-| GPTK 4 | Experimental. GPTK 4 alone closes the game when a ray-traced world loads; Blockintosh moves its ray-tracing data to GPU-only memory so the world renders. | On for new players, off for earlier profiles |
-| GPTK 3 | DirectX Raytracing through GPTK 3. | On |
+| GPTK 4 | Experimental. GPTK 4 alone closes the game when a ray-traced world loads; Blockintosh moves its ray-tracing data to GPU-only memory so the world renders. | Off |
+| GPTK 3 | DirectX Raytracing through GPTK 3. | Off for new players, on for earlier profiles |
 | Mullion (Rosetta) | Experimental. Mullion's DirectX Raytracing; Blockintosh reports an NVIDIA RTX GPU so Minecraft offers it. | Off |
-| FEX (Mullion and VKD3D-Proton) | Experimental. Mullion's DirectX Raytracing, or MoltenVK's ray tracing on VKD3D-Proton, with the same NVIDIA RTX identity. | On for new players, off for earlier profiles |
+| FEX (Mullion and VKD3D-Proton) | Experimental. Mullion's DirectX Raytracing, or MoltenVK's ray tracing on VKD3D-Proton, with the same NVIDIA RTX identity. | Off |
+| GPTK 4 on FEX | Experimental. The same switch as GPTK 4 on Rosetta. | Off |
 
 GPTK 4 and GPTK 3 keep separate switches. DLL injection's DirectX 11 setting
 turns ray tracing off while it's on.
@@ -209,7 +210,7 @@ settings.
 - **Mullion:** DLSS on MetalFX when the game version includes DLSS. Ray
   Reconstruction needs macOS 26 or later; Frame Generation needs macOS 27 and a
   game version that has it.
-- **Default:** on for new players on GPTK and FEX, otherwise off.
+- **Default:** off.
 - **Applies** from the next launch.
 
 DLSS and MetalFX spatial upscaling don't stack: turning DLSS on sets spatial
@@ -240,7 +241,7 @@ MetalFX scales the picture back up. **1.5× · Quality** is sharpest,
 **2× · Performance** fastest. It works in any world, with or without ray
 tracing, and needs no change in Minecraft.
 
-- **Default:** Off.
+- **Default:** 1.5× for new players on every renderer; earlier profiles keep Off.
 - **Applies** from the next launch, and restarts the profile's Wine session.
 - While it's on, HiDPI resolution is set for you and DLSS turns off.
 - **On GPTK**, Blockintosh also turns off Minecraft's own upscaling option while
@@ -250,7 +251,8 @@ tracing, and needs no change in Minecraft.
   shared with Windows 10 Edition builds and the Dungeons games on it.
 - **Fanless MacBook Air on FEX:** with ray tracing off, Blockintosh always uses
   1.5× with DLSS off on a MacBook Air without a fan, whatever is set here, to
-  keep it cool.
+  keep it cool. With ray tracing on, it uses your factor, or 1.5× if
+  this is Off, unless you turn DLSS on.
 
 ##### MetalFX sharpening
 
@@ -363,11 +365,10 @@ after changing them.
 
 ## Java Edition
 
-Settings → **Graphics** switches the selected installation between WineMetalGL (OpenGL 4.6 on Metal),
-Vulkan (Minecraft 26.2 and later) and Apple's OpenGL. Each installation keeps its own.
-
-Java Edition's **Settings** tab. They're defaults for every installation; an installation's own
-settings win.
+Java Edition's **Settings** tab. **Graphics**, at the top, is for the selected installation: it
+switches between WineMetalGL (OpenGL 4.6 on Metal), Vulkan (Minecraft 26.2 and later) and Apple's
+OpenGL, and each installation keeps its own. The rest are defaults for every installation; an
+installation's own settings win.
 
 - **Memory.** The most memory an installation may use. 1 GB up to three
   quarters of your Mac's memory (at most 32 GB); 4 GB by default. Blockintosh
@@ -421,6 +422,10 @@ game and profile.
   light or dark appearance and your desktop wallpaper behind the window. Off, the
   launcher uses the Minecraft Launcher layout with themes and Liquid Glass.
 - **Sign-in & runtime setup** opens first-run setup again.
+- **Storage & caches.** Shows how much space Minecraft's shader caches,
+  unfinished downloads, the news and version list, old launch logs and treatment
+  cache backups take, each with a **Clear** button. Worlds, settings, sign-ins
+  and installed builds are never cleared here. Close Minecraft first.
 - **Restore from before an update.** When a different Blockintosh build first
   opens your data, it saves your launcher state (account selection, profiles,
   settings and Wine prefix registries). Restore puts one back, after saving the
@@ -542,6 +547,6 @@ order:
 4. **Read the launch log** (Launcher activity → OPEN LAUNCH LOGS). It names the
    renderer and prints whether ray tracing and DLSS were turned on.
 5. **Try another renderer.** On Rosetta, GPTK 3 has rendered ray tracing
-   longest. On FEX, try the other renderer.
+   longest. On FEX, try another renderer.
 6. **Ask for help** with your Blockintosh version, Mac model, macOS version,
    runtime, renderer, Minecraft build and the launch log.

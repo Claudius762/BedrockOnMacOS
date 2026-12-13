@@ -87,9 +87,9 @@ is used for the Wine download when set.
 
 ## 0.7.1 beta build 85 (in preparation)
 
-Draft notes in `docs/build85-release-notes.md` / `news/launcher.json`: the iOS edition (Blockintosh Native,
-experimental), controllers in Steam copies of the Dungeons games and Legends, the Stop button, Dungeons mod
-uninstall and the new look's polish.
+The notes are in `news/launcher.json`, with a Markdown copy in `docs/build85-release-notes.md`, and cover everything
+since build 84 up to 2026-12-13. Before tagging, add what came after and set `publishedAt` to the release day: the
+website leaves out a release dated in the future, and players see that date.
 
 The iOS edition ships in the app. Packaging (`package-native-backend.py`, and test candidates in
 `build-native-app.py`) builds PearRuntime at its pinned commit with Blockintosh's modules for Mac Catalyst
