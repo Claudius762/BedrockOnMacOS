@@ -379,7 +379,7 @@ def main(launch_context):
     if args.winrt or args.winrt_probe:
         winrt = ROOT / "artifacts/winrt-build/twinapi.appcore.dll"
         if not winrt.is_file():
-            raise SystemExit("Build the WinRT module first with scripts/build-winrt.py.")
+            raise SystemExit("Install the WinRT DLLs first: scripts/winrt_cache.py install.")
         for name in ("twinapi.appcore", "wintypes", "windows.ui.core.textinput", "windows.web", "blockintosh.pickers"):
             install_component(ROOT / "artifacts/winrt-build" / (name + ".dll"), name + ".dll")
         env["WINEDLLOVERRIDES"] += ";twinapi.appcore,wintypes,windows.ui.core.textinput,windows.web,blockintosh.pickers=n,b"

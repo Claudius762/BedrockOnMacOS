@@ -228,11 +228,14 @@ python3 scripts/install-metalsharp.py
 ```
 
 ```bash
-python3 scripts/build-gdk.py && python3 scripts/build-winrt.py && python3 scripts/build-gameinput.py
+python3 scripts/gdk_cache.py install && python3 scripts/winrt_cache.py install
 ```
 
-`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI,
-and `build-gdk.py` needs them, so check it finished before building the GDK.
+`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI.
+The last step installs the prebuilt GDK runtime and WinRT DLLs, which every
+Bedrock launch needs. Only a change to `patches/gdk`, `patches/winegdk`,
+`native/winrt` or the WineGDK pin needs them built again, with `build-gdk.py`
+and `build-winrt.py` (see [docs/beta-release.md](docs/beta-release.md)).
 
 Xbox-linked launches also need the GDK threading delegate. Download the pinned
 [GDK-Proton 10-32 archive](https://github.com/Weather-OS/GDK-Proton/releases/tag/release10-32)

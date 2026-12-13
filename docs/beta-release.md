@@ -48,6 +48,11 @@ Wine's widl, winebuild and Windows headers, which Blockintosh Wine releases leav
 WineGDK pin changes, run `scripts/build-gdk.py` on a Mac, then `scripts/gdk_cache.py update`, and commit it. The
 pull request checks fail while the cache is stale, and packaging refuses it.
 
+The WinRT DLLs every Minecraft launch installs are in `assets/compiled-winrt` for the same reason, so a new checkout
+can start Bedrock; `build-native-app.py` installs them when they are missing. When `patches/winegdk`, `native/winrt` or
+the WineGDK pin changes, run `scripts/build-winrt.py`, then `scripts/winrt_cache.py update`, and commit it. Both build
+scripts take `--engine`, a Wine folder with `bin/widl`, `bin/winebuild` and `include/wine/windows`.
+
 What signing changes:
 - The launcher, Sparkle, the bundled Python and its libraries, the unified sign-in programs (BlockintoshAuth and
   blockintosh-engine) and the file picker get the Developer ID signature, hardened runtime and a secure

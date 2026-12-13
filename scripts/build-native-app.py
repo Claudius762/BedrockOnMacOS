@@ -220,6 +220,11 @@ if args.development:
     if gdk_cache.problems(gdk_cache.BUILD) and not gdk_cache.problems(gdk_cache.CACHE):
         gdk_cache.copy(gdk_cache.CACHE, gdk_cache.BUILD)
         print('Installed the committed GDK runtime (assets/compiled-gdk) into artifacts/gdk-build.', flush=True)
+    # The WinRT DLLs every Minecraft launch installs (assets/compiled-winrt), the same way.
+    import winrt_cache
+    if winrt_cache.problems(winrt_cache.BUILD) and not winrt_cache.problems(winrt_cache.CACHE):
+        winrt_cache.copy(winrt_cache.CACHE, winrt_cache.BUILD)
+        print('Installed the committed WinRT DLLs (assets/compiled-winrt) into artifacts/winrt-build.', flush=True)
     if args.fex_only:
         # Only the FEX lanes (VKD3D-Proton, Mullion): the MetalSharp runtime, checked like Play does, and its
         # arm64 game hosts. The Rosetta engine and GPTK are not installed or needed.
