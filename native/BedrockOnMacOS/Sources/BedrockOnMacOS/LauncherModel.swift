@@ -448,6 +448,12 @@ final class LauncherModel: ObservableObject {
         identifier == legacyEngineID ? engineID : identifier
     }
     static let fexEngineID = "metalsharp-fex"
+    /// GPTK 4 and the FEX runtime need macOS 27 (release.json; launcher_requirements.py refuses them before it too).
+    /// BOM_MACOS_MAJOR stands in for the Mac's version in development builds, to check the page an older one shows.
+    static let runsMacOS27: Bool = {
+        let version = LauncherRelease.isPackaged ? nil : ProcessInfo.processInfo.environment["BOM_MACOS_MAJOR"].flatMap(Int.init)
+        return (version ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion) >= 27
+    }()
     /// The runtime a new player starts on: FEX from macOS 28, Rosetta before it (scripts/launcher_defaults.py).
     static var defaultEngine: String {
         !compiledForIntel && ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 28 ? fexEngineID : engineID
@@ -659,9 +665,9 @@ final class LauncherModel: ObservableObject {
         let newPlayer = direct == nil && UserDefaults.standard.object(forKey: "engine") == nil
         let requestedEngine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.defaultEngine)
         // Retain either supported runtime while recovering stale legacy preferences. Intel Macs have no FEX:
-        // Blockintosh Intel runs the x86_64 engine alone.
+        // Blockintosh Intel runs the x86_64 engine alone. So does a Mac before macOS 27, whatever was saved there.
         engine = (direct == nil && ![Self.engineID, Self.fexEngineID].contains(requestedEngine)) ||
-            (Self.compiledForIntel && requestedEngine == Self.fexEngineID) ? Self.engineID : requestedEngine
+            ((Self.compiledForIntel || !Self.runsMacOS27) && requestedEngine == Self.fexEngineID) ? Self.engineID : requestedEngine
         unifiedSignInEnabled = UserDefaults.standard.object(forKey: "unifiedSignInEnabled.v1") as? Bool ?? LauncherRelease.hasUnifiedAuthEngine
         metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? false
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
@@ -1552,6 +1558,13 @@ final class LauncherModel: ObservableObject {
     func play() { launchMinecraft(editor: false) }
     func openEditor() { launchMinecraft(editor: true) }
 
+    /// A Quick launch shortcut's renderer, unless this Mac's macOS is too old for it: one made with FEX or GPTK 4 then
+    /// plays with the profile's Rosetta renderer.
+    private var shortcutBackend: String? {
+        guard let backend = directConfiguration?["graphicsBackend"] as? String else { return nil }
+        return Self.runsMacOS27 || backend != "d3dmetal" && !backend.hasPrefix("fex-") ? backend : nil
+    }
+
     private func launchMinecraft(editor: Bool) {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         // An iOS edition build runs natively: none of the Windows launch checks or settings apply (IOSEdition.swift).
@@ -1562,7 +1575,7 @@ final class LauncherModel: ObservableObject {
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
         let backend = runtime == Self.fexEngineID || intelBuild ? graphicsBackend : metalFX.gptk3
-            ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
+            ? "d3dmetal-gptk3" : (shortcutBackend ?? graphicsBackend)
         busy = true; status = "Checking Microsoft Store sign-in…"
         launchPending = true; launchGame = nil
         let attempt = launchAttempt
@@ -1729,7 +1742,7 @@ final class LauncherModel: ObservableObject {
     func switchRuntime(_ requested: String) {
         let identifier = Self.canonicalEngine(requested)
         guard canOperate, [Self.engineID, Self.fexEngineID].contains(identifier), engine != identifier,
-              !(intelBuild && identifier == Self.fexEngineID) else { return }
+              !((intelBuild || !Self.runsMacOS27) && identifier == Self.fexEngineID) else { return }
         engine = identifier
         if identifier == Self.fexEngineID { graphicsBackend = "fex-vkd3d" }
         gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
@@ -1738,7 +1751,8 @@ final class LauncherModel: ObservableObject {
         Task { await refresh() }
     }
     func selectGraphicsBackend(_ identifier: String) {
-        guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
+        guard canOperate, supportedRuntime, identifier != "d3dmetal" || Self.runsMacOS27,
+              graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         graphicsBackend = identifier
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
     }

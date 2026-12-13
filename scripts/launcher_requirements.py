@@ -17,18 +17,31 @@ def require_installed_location(root=ROOT):
         raise RuntimeError(TRANSLOCATED_MESSAGE)
 
 
+def minimum_game_macos(backend):
+    """The oldest macOS a renderer plays on (release.json): 27 for GPTK 4 and for the FEX runtime's two."""
+    release = json.loads((ROOT / 'release.json').read_text())
+    return release.get('minimumGameMacOSByBackend', {}).get(backend, release['minimumGameMacOS'])
+
+
+def game_macos_supported(backend):
+    if platform.system() != 'Darwin':
+        return True
+    current = platform.mac_ver()[0]
+    return bool(current) and tuple(map(int, current.split('.'))) >= tuple(map(int, minimum_game_macos(backend).split('.')))
+
+
 def require_game_macos(backend='d3dmetal'):
     if platform.system() != 'Darwin':
         return
+    minimum, supported = minimum_game_macos(backend), game_macos_supported(backend)
     if backend in ('fex-vkd3d', 'fex-mullion'):
+        if not supported:
+            raise RuntimeError(f'The FEX runtime requires macOS {minimum} or later. Select Rosetta in Settings → Runtime.')
         import launcher_metalsharp
         launcher_metalsharp.require_supported()
         return
-    release = json.loads((ROOT / 'release.json').read_text())
-    minimum = release.get('minimumGameMacOSByBackend', {}).get(backend, release['minimumGameMacOS'])
-    current = platform.mac_ver()[0]
-    if not current or tuple(map(int, current.split('.'))) < tuple(map(int, minimum.split('.'))):
-        renderer = {'d3dmetal-gptk3': 'GPTK 3', 'dxmt': 'Mullion', 'fex-vkd3d': 'VKD3D-Proton', 'fex-mullion': 'Mullion',
+    if not supported:
+        renderer = {'d3dmetal-gptk3': 'GPTK 3', 'dxmt': 'Mullion',
                     'intel-dxvk': 'DXVK', 'intel-vkd3d': 'VKD3D-Proton'}.get(backend, 'GPTK 4')
         fallback = (' Select GPTK 3 (macOS 15.4+) or Mullion (macOS 15+) in Settings → Runtime.'
                     if backend == 'd3dmetal' else '')

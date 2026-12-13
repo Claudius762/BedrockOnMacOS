@@ -1,8 +1,9 @@
 # Settings guide
 
 What every setting in Blockintosh does, what it needs, when it takes effect and
-what to try when it doesn't work. It follows the Settings page from top to
-bottom, then covers the settings on other pages.
+what to try when it doesn't work. Each game has a **Settings** tab at the end of
+its tabs, and **General settings** in the sidebar is for the launcher itself. This
+guide follows them from top to bottom, then covers the settings on other pages.
 
 Each setting in the app has a short note under it. Many also have a **More
 about this** link that opens a longer explanation, much of it from this guide.
@@ -12,7 +13,7 @@ about this** link that opens a longer explanation, much of it from this guide.
 A few words come up again and again:
 
 - **Profile.** Blockintosh keeps worlds, add-ons and most settings per profile.
-  Settings shows the selected profile's name at the top. "For this profile"
+  A game's Settings tab shows the selected profile's name at the top. "For this profile"
   below means changing it doesn't affect your other profiles.
 - **Runtime.** How Minecraft for Windows, which is made for Intel and AMD
   processors, runs on your Mac: **Rosetta** or **FEX**. See
@@ -43,11 +44,15 @@ starts the same way. When you turn DLSS on, it starts at Ultra Performance on M1
 to M4 Macs and at Performance on M5 and later. The Metal performance HUD starts
 off. Blockintosh Intel always starts on DXVK.
 
-## Display & performance
+## Bedrock Edition
+
+Bedrock Edition's **Settings** tab, from top to bottom.
+
+### Display & performance
 
 These control how Minecraft's frames are drawn and paced.
 
-### HiDPI resolution
+#### HiDPI resolution
 
 Renders Minecraft at your display's full Retina resolution. The picture is
 sharper but the GPU has about four times the pixels to draw, so frame rates
@@ -61,7 +66,7 @@ drop. Off renders at the display's point size and scales it up.
 - Not shown for Minecraft for iOS, which always renders at the display's own
   scale, and not used by the Dungeons games.
 
-### VSync and Frame limit
+#### VSync and Frame limit
 
 **VSync** waits for your display's refresh before showing each frame, so the
 picture doesn't tear. Turning it off can lower input delay, at the cost of more
@@ -84,20 +89,9 @@ here rather than in Minecraft's video settings.
 - **Minecraft for iOS:** its own VSync option stays locked; these apply instead.
   With VSync off it runs as fast as your Mac allows, or at the frame limit.
 
-### Lower FPS in background and Background limit
+### Runtime
 
-While a game isn't the app you're using (you switched apps, hid it or changed
-Spaces), Blockintosh draws it at the background limit, 15 to 60 frames per
-second, to save battery and keep your Mac cooler. Full speed returns as soon as
-you switch back. A lower frame limit still wins.
-
-- **Defaults:** on, 30 FPS.
-- **Applies** to every profile and game, from the next launch.
-- Turn it off if you watch a game in the background and want it smooth.
-
-## Runtime
-
-### Rosetta or FEX
+#### Rosetta or FEX
 
 Both runtimes are Blockintosh Wine; they differ in how they translate
 Minecraft's Intel code for Apple silicon.
@@ -108,7 +102,8 @@ Minecraft's Intel code for Apple silicon.
   `softwareupdate --install-rosetta` in Terminal.
 - **FEX** is an open-source translator that comes inside Blockintosh Wine. Wine
   runs natively on Apple silicon and FEX translates only the game, with Mullion
-  or VKD3D-Proton for graphics. It needs macOS 15 or later and nothing else.
+  or VKD3D-Proton for graphics. It needs macOS 27 or later and nothing else; on
+  an older macOS its button is greyed out and Blockintosh uses Rosetta.
 
 The runtime is for every profile and applies from the next launch. Each runtime
 keeps its own renderer and graphics settings, and worlds and add-ons are shared
@@ -122,11 +117,12 @@ Windows 10 Edition builds on FEX always use Mullion. If this Blockintosh has no
 FEX components for them, the FEX button is greyed out while one is selected and
 they start on GPTK 3.
 
-### Renderer
+#### Renderer
 
 A renderer turns Minecraft's DirectX graphics into Metal. Each profile keeps
 its own, applied from the next launch. A greyed-out button means your Mac
-doesn't meet that renderer's macOS requirement or its files are missing.
+doesn't meet that renderer's macOS requirement or its files are missing. Before
+macOS 27, GPTK 4 is greyed out and a profile that had it plays on GPTK 3.
 
 On **Rosetta**:
 
@@ -140,8 +136,8 @@ On **FEX**:
 
 | Renderer | Needs | Notes |
 |---|---|---|
-| Mullion | macOS 15 | Blockintosh's own DirectX 12 renderer on Metal. New profiles start on it. Experimental: if Minecraft won't start, try VKD3D-Proton. |
-| VKD3D-Proton | macOS 15 | Turns DirectX 12 into Vulkan, which MoltenVK runs on Metal. Profiles from earlier Blockintosh versions keep it until you change it. |
+| Mullion | macOS 27 | Blockintosh's own DirectX 12 renderer on Metal. New profiles start on it. Experimental: if Minecraft won't start, try VKD3D-Proton. |
+| VKD3D-Proton | macOS 27 | Turns DirectX 12 into Vulkan, which MoltenVK runs on Metal. Profiles from earlier Blockintosh versions keep it until you change it. |
 
 Both FEX renderers share FEX's ray tracing, DLSS and upscaling settings.
 
@@ -153,14 +149,14 @@ silicon only.
 If you use Arke, changing the renderer or any graphics setting below first
 asks you to confirm, and then stops Arke's automatic settings for that profile.
 
-### Renderer settings
+#### Renderer settings
 
 Open **<renderer> settings** under the renderer buttons. What you see depends on
 the renderer: GPTK 4 and GPTK 3 share one set, Rosetta's Mullion has its own,
 and FEX's two renderers share a third. Windows 10 Edition builds and the
 Dungeons games only show MetalFX spatial upscaling, sharpening and the HUD.
 
-#### Ray tracing (RTX)
+##### Ray tracing (RTX)
 
 Ray tracing draws real reflections, shadows and light. This switch lets the
 renderer offer it to Minecraft; Minecraft still has to turn it on.
@@ -198,7 +194,7 @@ it playable. Pick a spatial factor if you'd rather upscale that way.
 - On GPTK 4, if Minecraft closes as ray tracing turns on, try GPTK 3.
 - If it's slow, use DLSS or a shorter render distance.
 
-#### DLSS via MetalFX
+##### DLSS via MetalFX
 
 DLSS is NVIDIA's upscaler: the game renders fewer pixels and DLSS fills in the
 detail, for a higher frame rate. Macs have no NVIDIA GPU, so Blockintosh runs
@@ -222,7 +218,7 @@ upscaling to Off, and picking a spatial factor turns DLSS off.
 with an RTX pack, close Minecraft completely and start it again, and read the
 DLSS line in the launch log.
 
-#### DLSS quality
+##### DLSS quality
 
 The size DLSS renders at before upscaling to the window: **Ultra Performance**
 at a third, **Performance** at half, **Balanced** at 58% and **Quality** at two
@@ -236,7 +232,7 @@ tracing, so Blockintosh uses this choice whatever mode the game asks for.
   set the mode, the same way DLL injection does.
 - Only used with DLSS on; greyed out otherwise.
 
-#### MetalFX spatial upscaling
+##### MetalFX spatial upscaling
 
 Minecraft renders at the window's size divided by the factor, then Apple's
 MetalFX scales the picture back up. **1.5× · Quality** is sharpest,
@@ -255,7 +251,7 @@ tracing, and needs no change in Minecraft.
   1.5× with DLSS off on a MacBook Air without a fan, whatever is set here, to
   keep it cool.
 
-#### MetalFX sharpening
+##### MetalFX sharpening
 
 Upscaled pictures look softer. Sharpening brings back detail after MetalFX,
 more where the picture is soft and less at hard edges.
@@ -264,7 +260,7 @@ more where the picture is soft and less at hard edges.
   15% at 2×. Off, 10%, 15% and 25% are fixed amounts.
 - Only with spatial upscaling on; from the next launch.
 
-#### Use Metal 3 fallback (GPTK 4)
+##### Use Metal 3 fallback (GPTK 4)
 
 GPTK 4 can draw with Metal 4 or Metal 3. With Metal 4, macOS 27 (Golden Gate)
 can show Minecraft's menus purple or see-through. This switch keeps GPTK 4 on
@@ -274,13 +270,13 @@ Metal 3, which doesn't have that problem.
 - Turn it off only to try Metal 4. It doesn't lower GPTK 4's macOS requirement.
   DLSS on GPTK runs on Metal 3 either way.
 
-#### Metal performance HUD
+##### Metal performance HUD
 
 Apple's overlay with frame rate, frame time and GPU use, in the corner of the
 game. Off for new players; for every profile, from the next launch. A Quick
 launch shortcut keeps the setting it was made with.
 
-### Advanced compatibility
+#### Advanced compatibility
 
 Settings for diagnosing problems. Leave them off unless you need them. Not shown
 for the Dungeons games.
@@ -291,11 +287,6 @@ for the Dungeons games.
   there. For every profile; off by default. A build that really uses newer
   Gaming Services features still needs a Blockintosh update, and the launch log
   says so. Not for Windows 10 Edition builds.
-- **Restore from before an update.** When a different Blockintosh build first
-  opens your data, it saves your launcher state (account selection, profiles,
-  settings and Wine prefix registries). Restore puts one back, after saving the
-  current state so you can undo it. Worlds and games are never touched. The five
-  newest are kept.
 - **Detailed launch logging.** Adds which Windows libraries load to the launch
   log, to find a component that's missing or rejected. Rosetta only; off by
   default.
@@ -310,9 +301,9 @@ Every launch writes a log. Open them from **Launcher activity → OPEN LAUNCH
 LOGS**, and include the matching `.log` and `.events.jsonl` when you report a
 problem.
 
-## Minecraft startup
+### Minecraft startup
 
-### Treatment cache workaround
+#### Treatment cache workaround
 
 Some Macs freeze on Minecraft's menu on every launch after the first one that
 worked. Clearing Minecraft's `Flighting` and `treatments` folders (the
@@ -328,7 +319,14 @@ experiment settings it downloads) fixes it until Minecraft downloads them again.
 - **Default:** off. Turn it on only if you see the freeze. It doesn't apply to
   the Dungeons games.
 
-## Experimental
+### Game files
+
+- **Open content folder** shows the profile's worlds and packs in Finder.
+- **Repair Windows environment** sets up the selected profile's Windows files
+  again, for when Minecraft won't start, for example with "exit 53". Worlds,
+  add-ons, skins, settings and sign-ins are kept. Close Minecraft first.
+
+### Experimental
 
 Features still being tried out. They can change, or stop working, from one
 build to the next.
@@ -355,65 +353,16 @@ build to the next.
   Blockintosh never creates or changes events. Third-party clients are a gray
   area under Xbox's terms, so it's off by default. For this profile.
 
-## App & storage
-
-- **One sign-in for Store + Xbox.** On, one Microsoft account is used both for
-  Store licensing (owning and downloading Minecraft) and for Xbox online play.
-  Off, you sign in to each separately and set Store licensing per profile.
-  Applies to your next sign-in.
-- **Classic launcher.** Blockintosh's earlier look: icon rails, rounded panels,
-  light or dark appearance and your desktop wallpaper behind the window. Off, the
-  launcher uses the Minecraft Launcher layout with themes and Liquid Glass.
-- **Sign-in & runtime setup** opens first-run setup again. **Open content
-  folder** shows the profile's worlds and packs in Finder.
-- **Reset launcher → Reset settings & sign-out.** Restores every launcher
-  setting to its default, erases saved Xbox accounts and the Microsoft Store
-  sign-in, and clears the prepared Wine runtime so first-run setup starts again.
-  Worlds, add-ons and world backups are kept. Close Minecraft first.
-
-## Launcher background
-
-**Desktop wallpaper** shows your current wallpaper, including live wallpaper
-apps, behind the launcher's blur. It needs Screen Recording access; only the
-wallpaper is captured and snapshots stay in memory. In the Minecraft Launcher
-look it shows in Liquid Glass mode and on setup screens.
-
-After a Blockintosh update, macOS treats the new version as a different app for
-Screen Recording: if the wallpaper is gone, use **Fix Screen Recording
-permission**, turn Blockintosh on in System Settings and reopen it.
-
-## Discord
-
-Applies right away, to every profile. Discord's desktop app must be open with
-activity sharing turned on.
-
-- **Share activity** (default on): shows what you're playing on your Discord
-  profile. Off clears all Blockintosh activity.
-- **Show launcher** (default on): also shows the launcher page you're on before
-  and after playing. Off shares only your games.
-- **Share game activity** (default on): adds Singleplayer, LAN, or the server or
-  Realm you're on, when Blockintosh can tell. Off shows just Minecraft and a
-  timer.
-
-No account names, file paths or world names are sent. Server names the game
-advertises can appear with **Share game activity** on.
-
-## Quick launch
+### Quick launch
 
 **Create shortcut** makes an app for the selected build and profile that you
 can open from Finder or add to Steam as a non-Steam game. It remembers the
 runtime, renderer and Metal HUD setting at the time you make it; make a new one
 after changing them.
 
-## Theme menu
-
-The palette button beside the notifications bell (in the Minecraft Launcher
-look) picks an accent colour and turns **Liquid Glass** on or off.
-
 ## Java Edition
 
-With Java Edition selected, Settings shows Java's own settings instead of the
-Bedrock ones. They're defaults for every installation; an installation's own
+Java Edition's **Settings** tab. They're defaults for every installation; an installation's own
 settings win.
 
 - **Memory.** The most memory an installation may use. 1 GB up to three
@@ -436,13 +385,102 @@ settings win.
 An installation's own settings add:
 
 - **Graphics.** **WineMetalGL** (default) runs OpenGL 4.6 on Metal, so shader
-  packs get their full features. **Apple OpenGL 4.1** is the Mac's own; try it
-  if a version or mod misbehaves. Versions that use LWJGL 2 always play with
-  Apple's OpenGL.
+  packs get their full features. **Vulkan** is Minecraft's own newer renderer,
+  from version 26.2 on, with the MoltenVK in Blockintosh Wine. Mojang still calls
+  it experimental, and mods that draw with OpenGL can fail on it. **Apple OpenGL
+  4.1** is the Mac's own; try it if a version or mod misbehaves. Versions that
+  use LWJGL 2 always play with Apple's OpenGL. This choice wins over **Graphics
+  API** in Minecraft's video settings.
 - **Sodium** (a faster renderer) and **Iris** (shader packs, needs Sodium),
   which switch the loader to Fabric if it was vanilla.
 - **Memory from Settings**, **Custom window size**, the account and Java
   arguments for that installation.
+
+## Dungeons, Dungeons II and Legends
+
+Each game's **Settings** tab has the [runtime and renderer](#runtime), with
+MetalFX upscaling, sharpening and the Metal HUD. They're shared with Bedrock
+Edition: changing one here changes it there too.
+
+## General settings
+
+**General settings** in the sidebar holds what belongs to the launcher, for every
+game and profile.
+
+### App & storage
+
+- **One sign-in for Store + Xbox.** On, one Microsoft account is used both for
+  Store licensing (owning and downloading Minecraft) and for Xbox online play.
+  Off, you sign in to each separately and set Store licensing per profile.
+  Applies to your next sign-in.
+- **Classic launcher.** Blockintosh's earlier look: icon rails, rounded panels,
+  light or dark appearance and your desktop wallpaper behind the window. Off, the
+  launcher uses the Minecraft Launcher layout with themes and Liquid Glass.
+- **Sign-in & runtime setup** opens first-run setup again.
+- **Restore from before an update.** When a different Blockintosh build first
+  opens your data, it saves your launcher state (account selection, profiles,
+  settings and Wine prefix registries). Restore puts one back, after saving the
+  current state so you can undo it. Worlds and games are never touched. The five
+  newest are kept.
+- **Reset launcher → Reset settings & sign-out.** Restores every launcher
+  setting to its default, erases saved Xbox accounts and the Microsoft Store
+  sign-in, and clears the prepared Wine runtime so first-run setup starts again.
+  Worlds, add-ons and world backups are kept. Close Minecraft first.
+
+### Background & battery
+
+#### Lower FPS in background and Background limit
+
+While a game isn't the app you're using (you switched apps, hid it or changed
+Spaces), Blockintosh draws it at the background limit, 15 to 60 frames per
+second, to save battery and keep your Mac cooler. Full speed returns as soon as
+you switch back. A lower frame limit still wins.
+
+- **Defaults:** on, 30 FPS.
+- **Applies** to every profile, from the next launch, in every game but Java
+  Edition, which has limits of its own in its video settings.
+- Turn it off if you watch a game in the background and want it smooth.
+
+#### Battery saver, Lower FPS when hot and Start in full screen
+
+- **Battery saver** caps games at 30 or 60 FPS on battery, or always. Off by
+  default.
+- **Lower FPS when hot** drops games to 30 to 45 FPS while your Mac is hot or in
+  Low Power Mode, then restores them. On by default.
+- **Start in full screen** opens Minecraft in macOS full screen. On by default;
+  not on Blockintosh Intel.
+
+### Launcher background
+
+**Desktop wallpaper** shows your current wallpaper, including live wallpaper
+apps, behind the launcher's blur. It needs Screen Recording access; only the
+wallpaper is captured and snapshots stay in memory. In the Minecraft Launcher
+look it shows in Liquid Glass mode and on setup screens.
+
+After a Blockintosh update, macOS treats the new version as a different app for
+Screen Recording: if the wallpaper is gone, use **Fix Screen Recording
+permission**, turn Blockintosh on in System Settings and reopen it.
+
+### Discord
+
+Applies right away, to every profile. Discord's desktop app must be open with
+activity sharing turned on.
+
+- **Share activity** (default on): shows what you're playing on your Discord
+  profile. Off clears all Blockintosh activity.
+- **Show launcher** (default on): also shows the launcher page you're on before
+  and after playing. Off shares only your games.
+- **Share game activity** (default on): adds Singleplayer, LAN, or the server or
+  Realm you're on, when Blockintosh can tell. Off shows just Minecraft and a
+  timer.
+
+No account names, file paths or world names are sent. Server names the game
+advertises can appear with **Share game activity** on.
+
+### Theme menu
+
+The palette button beside the notifications bell (in the Minecraft Launcher
+look) picks an accent colour and turns **Liquid Glass** on or off.
 
 ## Settings on other pages
 

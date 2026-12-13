@@ -51,10 +51,10 @@ enum LauncherGame: String, CaseIterable, Identifiable {
         }
     }
     /// Bedrock has the launcher's own tabs; Dungeons and Dungeons II show Play, Mods (DungeonsModsPage) and Manage
-    /// installation (GameInstallation.swift), Legends Play and Manage installation.
+    /// installation (GameInstallation.swift), Legends Play and Manage installation. Every game ends with its Settings.
     var isPlayable: Bool { self == .bedrock }
     /// Java Edition: Play, Installations, Mods, Resource Packs and Shader Packs (JavaEdition.swift, JavaContentPage.swift).
-    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : self == .java ? [.play, .builds, .mods, .resourcePacks, .shaders] : hasMods ? [.play, .mods, .builds] : [.play, .builds] }
+    var tabs: [LauncherPage] { isPlayable ? LauncherPage.gameTabs : self == .java ? [.play, .builds, .mods, .resourcePacks, .shaders, .gameSettings] : hasMods ? [.play, .mods, .builds, .gameSettings] : [.play, .builds, .gameSettings] }
     var hasMods: Bool { self == .dungeons || self == .dungeons2 }
     /// Dungeons, Dungeons II and Legends: one installation each, managed on its own tab (the Builds page's slot)
     var managesInstallation: Bool { self == .dungeons || self == .dungeons2 || self == .legends }
@@ -66,7 +66,7 @@ enum LauncherGame: String, CaseIterable, Identifiable {
     var modProvider: String { self == .dungeons2 ? "NEXUS MODS" : "CURSEFORGE" }
 }
 
-/// The game selected in the sidebar, for pages shared by all games (Settings).
+/// The game selected in the sidebar, for pages shared by all games (GameSettingsPage).
 private struct LauncherGameKey: EnvironmentKey { static let defaultValue: LauncherGame = .bedrock }
 extension EnvironmentValues {
     var launcherGame: LauncherGame {

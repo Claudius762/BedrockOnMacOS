@@ -1216,6 +1216,7 @@ def main():
             elif args.command == 'graphics-backend':
                 if args.backend.startswith('fex-') != (engine == metalsharp.ENGINE):
                     raise RuntimeError('Select graphics for the active CPU runtime.')
+                require_game_macos(args.backend)
                 plan = graphics_backend.runtime_plan(args.backend)
                 if not plan['available']:
                     raise RuntimeError('Install the selected graphics runtime in Settings first.')

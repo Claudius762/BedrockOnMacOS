@@ -12,7 +12,7 @@ struct RuntimeSettingsView: View {
     /* A Windows 10 Edition (UWP) build: it runs on Rosetta with GPTK 4, GPTK 3 or Mullion, and on FEX with Mullion when
      * this Blockintosh has the ARM64X components. Of the renderer settings only MetalFX spatial upscaling, its sharpening
      * and the Metal HUD apply to it (it has no ray tracing, and DLSS needs Minecraft's RTX path); the GDK options don't. */
-    private var uwpSelected: Bool { model.selectedBuild?.edition == "uwp" }
+    private var uwpSelected: Bool { !dungeonsSelected && model.selectedBuild?.edition == "uwp" }
     /* Minecraft Dungeons and Dungeons II: MetalFX spatial upscaling, its sharpening and the Metal HUD alone. They have no
      * ray tracing or DLSS here (scripts/launcher_dungeons.py turns both off), and the Bedrock options don't apply. */
     @Environment(\.launcherGame) private var game
@@ -60,7 +60,7 @@ struct RuntimeSettingsView: View {
     }
 
     /// An iOS edition build runs natively, with no Wine runtime or Windows graphics pipeline (IOSEdition.swift).
-    private var iosSelected: Bool { model.selectedBuild?.edition == "ios" }
+    private var iosSelected: Bool { !dungeonsSelected && model.selectedBuild?.edition == "ios" }
 
     var body: some View {
         if iosSelected {
@@ -85,8 +85,8 @@ struct RuntimeSettingsView: View {
                     runtimeButton("Intel", detail: "Blockintosh Wine Intel 7.0", symbol: "cpu", selected: true, engine: LauncherModel.engineID)
                 } else {
                     runtimeButton("Rosetta", detail: "Blockintosh Wine 9.0", symbol: "cpu", selected: !fex, engine: LauncherModel.engineID)
-                    runtimeButton("FEX", detail: "Blockintosh Wine 9.0", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
-                        .disabled(uwpSelected && !model.uwpFEXAvailable)
+                    runtimeButton("FEX", detail: LauncherModel.runsMacOS27 ? "Blockintosh Wine 9.0" : "Needs macOS 27", symbol: "bolt", selected: fex, engine: LauncherModel.fexEngineID)
+                        .disabled(!LauncherModel.runsMacOS27 || uwpSelected && !model.uwpFEXAvailable)
                 }
             }
             .padding(.bottom, 6)
@@ -94,6 +94,9 @@ struct RuntimeSettingsView: View {
                 LauncherNote("Blockintosh Intel runs Minecraft directly on this Intel Mac with Blockintosh Wine Intel.")
             } else {
                 LauncherNote("Rosetta: Apple’s translator runs Minecraft as Intel code, with GPTK or Mullion. FEX: a translator inside Blockintosh Wine, with Mullion or VKD3D-Proton. For every profile, from the next launch.")
+                if !LauncherModel.runsMacOS27 {
+                    LauncherNote("FEX and GPTK 4 need macOS 27 or later. Update macOS to use them.")
+                }
                 LauncherMore(title: "Rosetta and FEX", text: SettingsHelp.runtime)
             }
             if uwpSelected { LauncherNote(uwpNote) }
@@ -117,7 +120,8 @@ struct RuntimeSettingsView: View {
                 }.disabled(uwpSelected)
             } else {
                 HStack(spacing: 8) {
-                    rendererButton("GPTK 4", identifier: "d3dmetal")
+                    rendererButton("GPTK 4", identifier: "d3dmetal").disabled(!LauncherModel.runsMacOS27)
+                        .help(LauncherModel.runsMacOS27 ? "" : "GPTK 4 needs macOS 27 or later.")
                     rendererButton("GPTK 3", identifier: "d3dmetal-gptk3")
                     rendererButton("Mullion", identifier: "dxmt")
                 }
@@ -149,8 +153,6 @@ struct RuntimeSettingsView: View {
                 LauncherToggle(title: "Gaming Services retry", detail: "If a build stops because it wants newer Gaming Services, starts it once more. For every profile. A build that needs new Gaming Services features still needs a Blockintosh update.",
                     isOn: Binding(get: { model.runtimeCompatibilityRetry }, set: model.setRuntimeCompatibility), more: SettingsHelp.gamingServices)
                     .disabled(!model.canOperate || !model.supportedRuntime || uwpSelected)
-                LauncherDivider()
-                TransitionRestoreView()
                 LauncherDivider()
                 LauncherToggle(title: "Detailed launch logging", detail: "Adds which Windows libraries load to the launch log, to find a component that’s missing or rejected. Rosetta only; leave off for normal play.", isOn: $model.verboseLogging)
                     .disabled(fex || uwpSelected)

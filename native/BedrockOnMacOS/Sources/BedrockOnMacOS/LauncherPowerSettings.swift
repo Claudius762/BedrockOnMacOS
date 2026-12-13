@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Display & performance's power choices, for every game launched from here. The Metal helper in the game
+/// General settings → Background & battery's power choices, for every game launched from here. The Metal helper in the game
 /// reads them (native/metal_frame_pacing.m); full screen is scripts/launcher_video.py's.
 @MainActor
 final class LauncherPowerSettings: ObservableObject {
@@ -44,7 +44,7 @@ final class LauncherPowerSettings: ObservableObject {
     }
 }
 
-/// Display & performance's rows for the settings above
+/// Background & battery's rows for the settings above
 struct PowerSettingsRows: View {
     @ObservedObject private var settings = LauncherPowerSettings.shared
 

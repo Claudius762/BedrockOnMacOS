@@ -6,6 +6,7 @@ import subprocess
 
 import launcher_profiles as profiles
 import launcher_gptk as gptk3
+from launcher_requirements import game_macos_supported
 from launcher_paths import INTEL, ROOT, RUNTIME_ROOT, PACKAGED, ENGINE_VERSION
 
 # Retired IDs are accepted only when reading preferences/old shortcuts.
@@ -312,7 +313,8 @@ def stage_native(plan, directory):
 
 def available_backends():
     return [{**{key: plan[key] for key in ('id', 'experimental', 'description')},
-             'available': plan['available']}
+             # GPTK 4 is offered from macOS 27 on
+             'available': plan['available'] and (backend != 'd3dmetal' or game_macos_supported(backend))}
             for backend in SELECTABLE_BACKENDS
             for plan in [runtime_plan(backend)]]
 
@@ -406,6 +408,13 @@ def read_settings(identifier):
 
 
 def read_backend(identifier):
+    """The profile's Rosetta renderer (or Blockintosh Intel's), as this Mac can play it: a profile that saved GPTK 4
+    plays on GPTK 3 before macOS 27, and goes back to GPTK 4 there."""
+    backend = _saved_backend(identifier)
+    return default_backend() if backend == 'd3dmetal' and not game_macos_supported(backend) else backend
+
+
+def _saved_backend(identifier):
     import launcher_defaults
     backend = canonical_backend(launcher_defaults.value(identifier, 'graphicsBackend', default_backend()))
     # Blockintosh Intel and the Apple-silicon app share player data: each keeps to its own renderers

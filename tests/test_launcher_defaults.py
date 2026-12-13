@@ -75,7 +75,8 @@ class DefaultsTests(unittest.TestCase):
         gptk.save_ray_tracing(identifier, 'd3dmetal', True)
         fex.save(identifier, 'rtx', True, 'mullion')
         fex_metalfx.save(identifier, 'off', 'mullion')
-        self.assertEqual(graphics.read_backend(identifier), 'd3dmetal')
+        with patch.object(graphics, 'game_macos_supported', return_value=True):
+            self.assertEqual(graphics.read_backend(identifier), 'd3dmetal')
         self.assertTrue(gptk.enabled(identifier))
         # turning DLSS on turns GPTK's spatial upscaling off
         self.assertEqual(gptk.scale(identifier), 'off')

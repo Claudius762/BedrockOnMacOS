@@ -31,6 +31,31 @@ class SettingsHelpTests(unittest.TestCase):
         self.assertIn('| GPTK 3 | macOS ' + gptk3 + ' |', GUIDE)
         self.assertIn('| GPTK 4 | macOS ' + gptk4 + ' |', GUIDE)
 
+    def test_the_app_and_guide_give_fex_the_macos_release_json_does(self):
+        release = json.loads((ROOT / 'release.json').read_text())
+        fex = {release['minimumGameMacOSByBackend'][backend] for backend in ('fex-vkd3d', 'fex-mullion')}
+        self.assertEqual(fex, {release['minimumGameMacOS']})
+        major = release['minimumGameMacOS'].split('.')[0]
+        model = (SOURCES / 'LauncherModel.swift').read_text()
+        self.assertIn('operatingSystemVersion.majorVersion) >= ' + major, model)
+        self.assertIn('FEX and GPTK 4 need macOS ' + major, RUNTIME)
+        self.assertIn('It needs macOS ' + major + ' or later and nothing else', HELP)
+        self.assertIn('| VKD3D-Proton | macOS ' + major + ' |', GUIDE)
+
+    def test_every_game_ends_its_tabs_with_settings(self):
+        slots = (SOURCES / 'GameSlots.swift').read_text() + (SOURCES / 'LauncherChrome.swift').read_text()
+        rows = [row for row in re.findall(r'\[(\.play[^\]]*)\]', slots)]
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            self.assertTrue(row.endswith('.gameSettings'), row)
+
+    def test_general_settings_hold_no_game_settings(self):
+        pages = (SOURCES / 'LauncherPages.swift').read_text()
+        general = pages[pages.index('struct SettingsPage'):pages.index('struct GameSettingsPage')]
+        for panel in ('VideoSettingsView', 'RuntimeSettingsView', 'JavaSettingsPanels', 'ExperimentalSettingsView',
+                      'MINECRAFT STARTUP', 'QUICK LAUNCH', 'Repair Windows'):
+            self.assertNotIn(panel, general)
+
     def test_new_player_table_matches_launcher_defaults(self):
         rows = re.findall(r'^\| macOS (\d+)[^|]*\| (Rosetta|FEX) \| ([^|]+) \| (On|Off) \| (On|Off) \| ([^|]+) \|', GUIDE, re.M)
         self.assertEqual(len(rows), 2)

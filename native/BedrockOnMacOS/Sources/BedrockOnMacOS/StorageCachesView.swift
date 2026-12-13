@@ -16,7 +16,7 @@ extension LauncherModel {
     }
 }
 
-/// Settings → App & storage: each cache's size, and a Clear for it.
+/// General settings → App & storage: each cache's size, and a Clear for it.
 struct StorageCachesView: View {
     @EnvironmentObject private var model: LauncherModel
     @State private var status: CacheStatus?

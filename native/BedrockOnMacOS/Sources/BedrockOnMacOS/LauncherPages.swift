@@ -159,38 +159,16 @@ struct BuildsPage: View {
     }
 }
 
+/// General settings: the launcher's own, for every game and profile. Each game's are its Settings tab (GameSettingsPage).
 struct SettingsPage: View {
     @EnvironmentObject private var model: LauncherModel
     @AppStorage(LauncherLook.key) private var classic = false
-    /// Java Edition's settings take the place of Bedrock's (video, runtime and startup) while it's selected
-    @Environment(\.launcherGame) private var game
     var body: some View {
-        LauncherPageShell(title: "Settings", subtitle: game == .java ? "Java Edition · defaults for every installation"
-                                                                        : "Preferences for " + (model.selectedProfileName)) {
+        LauncherPageShell(title: "General settings", subtitle: "For every game and profile. Each game’s own settings are in its Settings tab.") {
             EmptyView()
         } content: {
             LauncherColumns {
                 VStack(spacing: 20) {
-                    if game == .java {
-                        JavaSettingsPanels()
-                    } else {
-                        VideoSettingsView(ios: model.ios).id(model.selectedProfileID + model.engine)
-                        RuntimeSettingsView()
-                        LauncherPanel(title: "MINECRAFT STARTUP") {
-                            LauncherDetail(title: "Applies to", value: model.selectedProfileName + " · " + model.treatmentCacheEditionName)
-                            LauncherToggle(title: "Treatment cache workaround", detail: "Only if Minecraft freezes on its menu after the first launch that worked. Backs up and clears two of Minecraft’s download caches before every launch of this profile and edition; Minecraft downloads them again.",
-                                           isOn: Binding(get: { model.treatmentCacheWorkaroundEnabled }, set: model.setTreatmentCacheWorkaround),
-                                           more: SettingsHelp.treatmentCache)
-                                .disabled(!model.canOperate || !model.supportedRuntime || model.selectedProfile == nil)
-                            LauncherAction(title: "Back up & clear caches now", symbol: "arrow.clockwise") { model.clearTreatmentCache() }
-                                .disabled(!model.canOperate || !model.supportedRuntime || model.selectedProfile == nil)
-                            if let path = model.treatmentCacheBackupsPath {
-                                LauncherAction(title: "Open cache backups", symbol: "folder") { model.reveal(path) }
-                            }
-                            LauncherNote("Close Minecraft first. Worlds, game options and sign-ins are kept. Switch the selected build to configure its Release or Preview edition.")
-                        }
-                        ExperimentalSettingsView()
-                    }
                     LauncherPanel(title: "APP & STORAGE") {
                         LauncherDetail(title: "Version", value: LauncherRelease.label)
                         if LauncherRelease.hasUnifiedAuthEngine {
@@ -208,14 +186,10 @@ struct SettingsPage: View {
                         LauncherAction(title: "Sign-in & runtime setup",
                                        symbol: "person.badge.key") { model.onboardingPresented = true }
                             .disabled(!model.canOperate || model.directLaunch)
-                        LauncherAction(title: "Open content folder", symbol: "folder") { if let path = model.contentPath { model.reveal(path) } }
-                            .disabled(model.contentPath == nil)
-                        LauncherDivider()
-                        LauncherAction(title: "Repair Windows environment", symbol: "wrench.and.screwdriver") { model.repairWindowsEnvironment() }
-                            .disabled(!model.canOperate || model.selectedBuild == nil || model.directLaunch)
-                        LauncherNote("If Minecraft won’t start, for example with “exit 53”, this sets up the selected profile’s Windows files again. Worlds, add-ons, skins, settings and sign-ins are kept. Close Minecraft first.")
                         LauncherDivider()
                         StorageCachesView()
+                        LauncherDivider()
+                        TransitionRestoreView()
                         LauncherDivider()
                         LauncherDetails(title: "Reset launcher") {
                             LauncherAction(title: "Reset settings & sign-out", symbol: "arrow.counterclockwise", role: .destructive) { model.resetLauncher() }
@@ -232,25 +206,110 @@ struct SettingsPage: View {
                             }
                         }
                     }
+                    BackgroundSettingsView()
+                }
+            } aside: {
+                VStack(spacing: 20) {
+                    WallpaperSettingsView(note: classic ? nil : "Shows behind the window in Liquid Glass mode (theme menu) and on the setup screens.")
+                    DiscordSettingsView(presence: model.discordPresence)
+                }
+            }
+        }
+    }
+}
+
+/// A game's Settings tab. Bedrock Edition has all of the Windows runtime's, Java Edition its own (JavaSettings.swift),
+/// and the Dungeons games and Legends the runtime and renderer they share with Bedrock.
+struct GameSettingsPage: View {
+    @EnvironmentObject private var model: LauncherModel
+    @Environment(\.launcherGame) private var game
+    let navigate: (LauncherPage) -> Void
+    var body: some View {
+        LauncherPageShell(title: "Settings", subtitle: game == .java ? "Java Edition · defaults for every installation"
+                                                                        : game.accessibilityName + " · " + model.selectedProfileName) {
+            EmptyView()
+        } content: {
+            LauncherColumns {
+                VStack(spacing: 20) {
+                    switch game {
+                    case .java: JavaSettingsPanels()
+                    case .bedrock: bedrock
+                    default: RuntimeSettingsView()
+                    }
                 }
             } aside: {
                 VStack(spacing: 20) {
                     if game == .java { JavaRuntimesPanel() }
-                    WallpaperSettingsView(note: classic ? nil : "Shows behind the window in Liquid Glass mode (theme menu) and on the setup screens.")
-                    DiscordSettingsView(presence: model.discordPresence)
-                    if game != .java {
-                        LauncherPanel(title: "QUICK LAUNCH") {
-                            Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
-                                .font(.system(size: 17, weight: .semibold))
-                            LauncherNote(model.selectedProfileName)
-                            Button(action: model.createShortcut) {
-                                Label("Create shortcut", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
-                            }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
-                            LauncherNote("Launch from Finder or add the shortcut to Steam.")
-                        }
+                    if game == .bedrock { quickLaunch }
+                    LauncherPanel(title: "EVERY GAME") {
+                        LauncherNote(game == .java ? "Sign-in, storage, Discord and the launcher’s look are in General settings."
+                                                   : "Background FPS, battery saver, full screen, sign-in, storage, Discord and the launcher’s look are in General settings.")
+                        LauncherAction(title: "General settings", symbol: "gearshape") { navigate(.settings) }
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var bedrock: some View {
+        VideoSettingsView(ios: model.ios).id(model.selectedProfileID + model.engine)
+        RuntimeSettingsView()
+        LauncherPanel(title: "MINECRAFT STARTUP") {
+            LauncherDetail(title: "Applies to", value: model.selectedProfileName + " · " + model.treatmentCacheEditionName)
+            LauncherToggle(title: "Treatment cache workaround", detail: "Only if Minecraft freezes on its menu after the first launch that worked. Backs up and clears two of Minecraft’s download caches before every launch of this profile and edition; Minecraft downloads them again.",
+                           isOn: Binding(get: { model.treatmentCacheWorkaroundEnabled }, set: model.setTreatmentCacheWorkaround),
+                           more: SettingsHelp.treatmentCache)
+                .disabled(!model.canOperate || !model.supportedRuntime || model.selectedProfile == nil)
+            LauncherAction(title: "Back up & clear caches now", symbol: "arrow.clockwise") { model.clearTreatmentCache() }
+                .disabled(!model.canOperate || !model.supportedRuntime || model.selectedProfile == nil)
+            if let path = model.treatmentCacheBackupsPath {
+                LauncherAction(title: "Open cache backups", symbol: "folder") { model.reveal(path) }
+            }
+            LauncherNote("Close Minecraft first. Worlds, game options and sign-ins are kept. Switch the selected build to configure its Release or Preview edition.")
+        }
+        LauncherPanel(title: "GAME FILES") {
+            LauncherAction(title: "Open content folder", symbol: "folder") { if let path = model.contentPath { model.reveal(path) } }
+                .disabled(model.contentPath == nil)
+            LauncherDivider()
+            LauncherAction(title: "Repair Windows environment", symbol: "wrench.and.screwdriver") { model.repairWindowsEnvironment() }
+                .disabled(!model.canOperate || model.selectedBuild == nil || model.directLaunch)
+            LauncherNote("If Minecraft won’t start, for example with “exit 53”, this sets up the selected profile’s Windows files again. Worlds, add-ons, skins, settings and sign-ins are kept. Close Minecraft first.")
+        }
+        ExperimentalSettingsView()
+    }
+
+    private var quickLaunch: some View {
+        LauncherPanel(title: "QUICK LAUNCH") {
+            Text(model.selectedBuild?.version ?? "Choose a Minecraft build")
+                .font(.system(size: 17, weight: .semibold))
+            LauncherNote(model.selectedProfileName)
+            Button(action: model.createShortcut) {
+                Label("Create shortcut", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+            }.buttonStyle(MintButtonStyle()).disabled(!model.canOperate || model.selectedBuild == nil)
+            LauncherNote("Launch from Finder or add the shortcut to Steam.")
+        }
+    }
+}
+
+/// General settings → Background & battery: how every game runs while it isn't in front, and on battery.
+private struct BackgroundSettingsView: View {
+    @EnvironmentObject private var model: LauncherModel
+    var body: some View {
+        LauncherPanel(title: "BACKGROUND & BATTERY") {
+            LauncherToggle(title: "Lower FPS in background", detail: "Runs games at the background limit while you use another app, to save battery and heat. For every profile, from the next launch.", isOn: $model.backgroundFrameCap,
+                           more: SettingsHelp.backgroundCap)
+            HStack(spacing: 14) {
+                Text("Background limit").font(.system(size: 12, weight: .semibold))
+                Slider(value: Binding(get: { Double(model.backgroundFPS) }, set: { model.backgroundFPS = Int($0) }),
+                       in: 15...60, step: 5).tint(LauncherTheme.mint)
+                Text("\(model.backgroundFPS) FPS").font(.system(size: 11, design: .monospaced)).frame(width: 52, alignment: .trailing)
+            }.accessibilityElement(children: .combine).accessibilityLabel("Background limit")
+                .accessibilityValue("\(model.backgroundFPS) FPS")
+                .disabled(!model.backgroundFrameCap)
+            LauncherNote("Frames per second while a game isn’t the active app. Full speed returns when you switch back.")
+            LauncherDivider()
+            PowerSettingsRows()
+            LauncherNote("For Bedrock Edition, Dungeons, Dungeons II and Legends. Java Edition runs without these, at the limits in its own video settings.")
         }
     }
 }
@@ -291,20 +350,6 @@ private struct VideoSettingsView: View {
             LauncherNote(isIOS ? "The most frames per second Minecraft for iOS draws. Saved with Apply frame pacing."
                                : "The most frames per second Minecraft draws. Blockintosh sets Minecraft’s own frame limit to Unlimited and paces frames itself. Saved with Apply frame pacing.")
             LauncherDivider()
-            LauncherToggle(title: "Lower FPS in background", detail: "Runs games at the background limit while you use another app, to save battery and heat. For every profile, from the next launch.", isOn: $model.backgroundFrameCap,
-                           more: SettingsHelp.backgroundCap)
-            HStack(spacing: 14) {
-                Text("Background limit").font(.system(size: 12, weight: .semibold))
-                Slider(value: Binding(get: { Double(model.backgroundFPS) }, set: { model.backgroundFPS = Int($0) }),
-                       in: 15...60, step: 5).tint(LauncherTheme.mint)
-                Text("\(model.backgroundFPS) FPS").font(.system(size: 11, design: .monospaced)).frame(width: 52, alignment: .trailing)
-            }.accessibilityElement(children: .combine).accessibilityLabel("Background limit")
-                .accessibilityValue("\(model.backgroundFPS) FPS")
-                .disabled(!model.backgroundFrameCap)
-            LauncherNote("Frames per second while a game isn’t the active app. Full speed returns when you switch back.")
-            // Minecraft for iOS paces itself (BlockintoshFramePacing.mm)
-            if !isIOS { LauncherDivider(); PowerSettingsRows() }
-            LauncherDivider()
             HStack(spacing: 12) {
                 Button("Apply frame pacing") {
                     if isIOS { ios.setFramePacing(vsync: proposedVSync, fps: proposedFPS) }
@@ -322,7 +367,7 @@ private struct VideoSettingsView: View {
                     LauncherNote("Minecraft for iOS’s own VSync option stays locked on its settings screen; these apply to it instead, on the next launch. With VSync off it runs as fast as this Mac allows, or at the frame limit.")
                     LauncherNote("A frame limit is a ceiling; performance depends on the scene and graphics settings.")
                 } else {
-                    LauncherNote("HiDPI stays with this profile and applies on the next launch. VSync and the frame limit are saved when you press Apply frame pacing, separately for Release and Preview, and apply on the next launch. Lower FPS in background is for every profile.")
+                    LauncherNote("HiDPI stays with this profile and applies on the next launch. VSync and the frame limit are saved when you press Apply frame pacing, separately for Release and Preview, and apply on the next launch. Lower FPS in background is in General settings.")
                     LauncherNote("Close Minecraft before applying. Minecraft’s options file is backed up first. A frame limit is a ceiling; performance depends on the scene and graphics settings.")
                 }
             }

@@ -9,7 +9,7 @@ enum SettingsHelp {
 
     Rosetta is Apple’s own translator, part of macOS. Blockintosh’s Intel version of Wine runs on it, with GPTK 4, GPTK 3 or Mullion for graphics. Rosetta must be installed: if it isn’t, Play says to run softwareupdate --install-rosetta in Terminal.
 
-    FEX is an open-source translator that comes inside Blockintosh Wine. Wine runs natively on Apple silicon and FEX translates only the game, with Mullion or VKD3D-Proton for graphics. It needs macOS 15 or later and nothing else to install.
+    FEX is an open-source translator that comes inside Blockintosh Wine. Wine runs natively on Apple silicon and FEX translates only the game, with Mullion or VKD3D-Proton for graphics. It needs macOS 27 or later and nothing else to install.
 
     The runtime applies to every profile, from the next launch. Each runtime keeps its own renderer and graphics settings; worlds and add-ons are shared between them. New players start on FEX on macOS 28 and later, and on Rosetta before that.
 
@@ -29,7 +29,7 @@ enum SettingsHelp {
     """
 
     static let fexRenderers = """
-    A renderer turns Minecraft’s DirectX graphics into Metal, the Mac’s graphics system. Each profile keeps its own, from the next launch. Both FEX renderers need macOS 15 or later.
+    A renderer turns Minecraft’s DirectX graphics into Metal, the Mac’s graphics system. Each profile keeps its own, from the next launch. Both FEX renderers need macOS 27 or later.
 
     Mullion is Blockintosh’s own DirectX 12 renderer on Metal. New profiles start on it on FEX. It’s experimental: if Minecraft won’t start, try VKD3D-Proton.
 
