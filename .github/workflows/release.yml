@@ -139,14 +139,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/wine
-          read -r repo tag arm x64 intel < <(python3 -c "
+          read -r repo tag arm x64 intel_tag intel < <(python3 -c "
           import json; l = json.load(open('sources.lock.json'))
           a, x, i = l['blockintosh_wine_release'], l['blockintosh_wine_release_x86_64'], l['blockintosh_wine_release_intel']
-          assert a['repository'] == x['repository'] == i['repository'] and a['tag'] == x['tag'] == i['tag']
-          print(a['repository'], a['tag'], a['asset'], x['asset'], i['asset'])")
+          assert a['repository'] == x['repository'] == i['repository'] and a['tag'] == x['tag']
+          print(a['repository'], a['tag'], a['asset'], x['asset'], i['tag'], i['asset'])")
           GH_TOKEN="$WINE_TOKEN" gh release download "$tag" -R "$repo" -p "$arm" -p "$x64" -D work/wine
-          # Blockintosh Intel's runtime, kept apart: the app build frees work/wine
-          GH_TOKEN="$WINE_TOKEN" gh release download "$tag" -R "$repo" -p "$intel" -D work/wine-intel
+          # Blockintosh Intel's runtime, from its own release (it can stay on an earlier Blockintosh Wine) and kept
+          # apart: the app build frees work/wine
+          GH_TOKEN="$WINE_TOKEN" gh release download "$intel_tag" -R "$repo" -p "$intel" -D work/wine-intel
           ls -l work/wine work/wine-intel
 
       - name: Stage inputs from the published app
