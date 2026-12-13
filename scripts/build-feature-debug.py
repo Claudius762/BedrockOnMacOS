@@ -39,6 +39,19 @@ def run(command, **kwargs):
     return subprocess.run(list(map(str, command)), check=True, **kwargs)
 
 
+def winemetalgl_problems(folder, commit):
+    """Why Java Edition's WineMetalGL build isn't the pinned one, whole; empty when it is."""
+    path = Path(folder) / 'winemetalgl-java.json'
+    if not path.is_file():
+        return ['missing ' + str(path)]
+    record = json.loads(path.read_text())
+    found = [] if record.get('commit') == commit else ['built from WineMetalGL ' + str(record.get('commit')) + ', the lock pins ' + commit]
+    sums = record.get('sha256', {})
+    needed = ('libwinemetalgl.dylib', 'libwmglhost.dylib', 'glfw/libglfw.dylib', 'sdl/libSDL3.dylib', 'wmgl-shader-os.jar')
+    return found + [name + ' is missing or does not match its record' for name in needed
+                    if not (path.parent / name).is_file() or digest(path.parent / name) != sums.get(name)]
+
+
 def assemble(base, products, archive_directory, output, icon_cache, *, production=False):
     if production:
         record = products / 'production-build.json'
@@ -97,6 +110,14 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
                 raise RuntimeError('Rebuild the GDK runtime from the pinned patches: scripts/build-gdk.py.')
             (backend / 'artifacts/gdk-build').mkdir(parents=True, exist_ok=True)
             shutil.copy2(gdk / 'xgameruntime.dll', backend / 'artifacts/gdk-build/xgameruntime.dll')
+        # The WinRT DLLs every Minecraft launch installs come from this checkout too: the base app's can be older.
+        import winrt_cache
+        winrt = winrt_cache.ensure()
+        if (backend / 'artifacts/winrt-build').exists():
+            shutil.rmtree(backend / 'artifacts/winrt-build')
+        (backend / 'artifacts/winrt-build').mkdir(parents=True)
+        for name in winrt_cache.DLLS:
+            shutil.copy2(winrt / name, backend / 'artifacts/winrt-build' / name)
         # The Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs (verified against patches/uwp)
         # and the pinned Microsoft root certificate its Windows Update downloads are checked with. Release builds
         # require them; a debug build takes them when they are there.
@@ -116,8 +137,13 @@ def assemble(base, products, archive_directory, output, icon_cache, *, productio
         # 0.7.1, so no base app has them
         (backend / 'assets/controllers').mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'assets/controllers/gamecontrollerdb.txt', backend / 'assets/controllers/gamecontrollerdb.txt')
-        # Java Edition's WineMetalGL glue (scripts/build-winemetalgl-java.py); without it Java Edition uses Apple's OpenGL
+        # Java Edition's WineMetalGL glue (scripts/build-winemetalgl-java.py); without it Java Edition uses Apple's
+        # OpenGL, so a release build requires it
         glue = ROOT / 'artifacts/winemetalgl-java'
+        if production:
+            found = winemetalgl_problems(glue, lock['winemetalgl_java']['commit'])
+            if found:
+                raise RuntimeError('Build WineMetalGL for Java Edition first, scripts/build-winemetalgl-java.py: ' + '; '.join(found))
         if (glue / 'winemetalgl-java.json').is_file():
             if (backend / 'java/winemetalgl').exists():
                 shutil.rmtree(backend / 'java/winemetalgl')

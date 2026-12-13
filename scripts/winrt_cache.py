@@ -73,6 +73,13 @@ def copy(source, destination):
         shutil.copy2(source / name, destination / name)
 
 
+def ensure():
+    """Packaging: artifacts/winrt-build holds DLLs made from this checkout's sources, from the committed cache if needed."""
+    if problems(BUILD):
+        copy(CACHE, BUILD)
+    return BUILD
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=('check', 'install', 'update'))
