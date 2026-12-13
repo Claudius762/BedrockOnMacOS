@@ -49,9 +49,13 @@ WineGDK pin changes, run `scripts/build-gdk.py` on a Mac, then `scripts/gdk_cach
 pull request checks fail while the cache is stale, and packaging refuses it.
 
 The WinRT DLLs every Minecraft launch installs are in `assets/compiled-winrt` for the same reason, so a new checkout
-can start Bedrock; `build-native-app.py` installs them when they are missing. When `patches/winegdk`, `native/winrt` or
+can start Bedrock; `build-native-app.py` installs them when they are missing, and release builds package them in place
+of the published app's. When `patches/winegdk`, `native/winrt` or
 the WineGDK pin changes, run `scripts/build-winrt.py`, then `scripts/winrt_cache.py update`, and commit it. Both build
 scripts take `--engine`, a Wine folder with `bin/widl`, `bin/winebuild` and `include/wine/windows`.
+
+Java Edition's WineMetalGL is built in the release from its pin (`scripts/build-winemetalgl-java.py`), and packaging
+refuses to go on without it: an app without it would play Java Edition on Apple's OpenGL.
 
 What signing changes:
 - The launcher, Sparkle, the bundled Python and its libraries, the unified sign-in programs (BlockintoshAuth and

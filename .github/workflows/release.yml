@@ -101,7 +101,7 @@ jobs:
           xcodebuild -showsdks | grep -i macos
           xcrun --sdk "$SDK" --show-sdk-path
           swift --version
-          brew install mingw-w64 protobuf
+          brew install mingw-w64 protobuf ninja
           rustup toolchain install stable --profile minimal
           cargo +stable --version
           df -h "$GITHUB_WORKSPACE"
@@ -219,10 +219,26 @@ jobs:
         # Packaging takes it only if it matches WineGDK's pin and every patch in patches/gdk.
         run: python3 -B scripts/gdk_cache.py install
 
+      - name: WinRT DLLs
+        # Prebuilt for the same reason; every Minecraft launch installs them. Both apps package these, not the
+        # published app's, and only if they match WineGDK's pin, patches/winegdk and native/winrt.
+        run: python3 -B scripts/winrt_cache.py install
+
       - name: Windows 10 Edition (UWP) DLLs
         # Prebuilt like the GDK runtime (scripts/build-uwp-overlay.py needs Blockintosh Wine's source tree); packaging
         # takes them only if they match every patch in patches/uwp. Players turn the experiment on in Settings.
         run: python3 -B scripts/uwp_cache.py install
+
+      - name: Java for the shader agent
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Java Edition's WineMetalGL
+        # WineMetalGL at its pin, with the glue that puts Minecraft: Java Edition on it. Packaging requires it: an app
+        # without it would play Java Edition on Apple's OpenGL.
+        run: python3 -B scripts/build-winemetalgl-java.py
 
       - name: Build the app
         env:
@@ -281,8 +297,8 @@ jobs:
 
       - name: Build Blockintosh Intel
         # The same launcher for Intel Macs: Swift, Python (python.org's, pinned), unified sign-in and the DLL injector
-        # built for x86_64, on Blockintosh Wine Intel (DXVK and VKD3D-Proton). The WinRT DLLs and GDK threading
-        # delegate come from the published app, as Blockintosh.app's do.
+        # built for x86_64, on Blockintosh Wine Intel (DXVK and VKD3D-Proton). The GDK threading delegate
+        # comes from the published app, as Blockintosh.app's does.
         env:
           SDK: ${{ inputs.sdk || 'macosx' }}
           RUSTUP_TOOLCHAIN: stable
