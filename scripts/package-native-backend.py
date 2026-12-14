@@ -236,7 +236,7 @@ def package(destination, runtime_source, python_source, intel=False):
     (destination / 'docs').mkdir()
     shutil.copy2(ROOT / 'docs/optional-enhancements.md', destination / 'docs/optional-enhancements.md')
     shutil.copy2(ROOT / 'docs/beta-release.md', destination / 'docs/beta-release.md')
-    for name in ('build72-release-notes.md', 'runtime-selection.md', 'vkd3d-raytracing.md', 'vkd3d-world-loading.md', 'release-0.6.6-readiness.md'):
+    for name in ('build72-release-notes.md', 'runtime-selection.md'):
         shutil.copy2(ROOT / 'docs' / name, destination / 'docs' / name)
     shutil.copy2(ROOT / 'docs/gptk3-fallback.md', destination / 'docs/gptk3-fallback.md')
     shutil.copy2(ROOT / 'docs/gptk4-macos27-ui.md', destination / 'docs/gptk4-macos27-ui.md')
@@ -266,6 +266,10 @@ def package(destination, runtime_source, python_source, intel=False):
             (ROOT / 'artifacts/dll-injector/gptk_dlss_quality.dll', 'artifacts/dll-injector/gptk_dlss_quality.dll'),
             (ROOT / 'artifacts/dll-injector/dungeons_version.dll', 'artifacts/dll-injector/dungeons_version.dll'),
             (ROOT / 'artifacts/dll-injector/legends_d3d12.dll', 'artifacts/dll-injector/legends_d3d12.dll'),
+            (ROOT / 'artifacts/dll-injector/directx11_d3d12.dll', 'artifacts/dll-injector/directx11_d3d12.dll'),
+            (ROOT / 'artifacts/dll-injector/d3d11on12.dll', 'artifacts/dll-injector/d3d11on12.dll'),
+            (ROOT / 'artifacts/dll-injector/Windows.Web.Http.dll', 'artifacts/dll-injector/Windows.Web.Http.dll'),
+            (ROOT / 'artifacts/dll-injector/gameinput_forward.dll', 'artifacts/dll-injector/gameinput_forward.dll'),
             *((ROOT / 'artifacts/winrt-build' / (name + '.dll'), 'artifacts/winrt-build/' + name + '.dll')
               for name in ('twinapi.appcore', 'wintypes', 'windows.ui.core.textinput', 'windows.web', 'blockintosh.pickers'))):
         target = destination / relative
@@ -273,8 +277,10 @@ def package(destination, runtime_source, python_source, intel=False):
         shutil.copy2(origin, target)
     shutil.copytree(ROOT / 'artifacts/BlockintoshFilePicker.app', destination / 'artifacts/BlockintoshFilePicker.app', symlinks=True)
     # Minecraft for iOS (Blockintosh Native): PearRuntime at its pinned commit with Blockintosh's own modules, built for
-    # Mac Catalyst here and shipped in the app (scripts/ios_native_poc.py), so players need no Xcode
-    run([sys.executable, ROOT / 'scripts/ios_native_poc.py', 'build', '--output', destination / 'runtime/pearruntime'])
+    # Mac Catalyst here and shipped in the app (scripts/ios_native_poc.py), so players need no Xcode. Minecraft for iOS
+    # is arm64, so Blockintosh Intel has none.
+    if not intel:
+        run([sys.executable, ROOT / 'scripts/ios_native_poc.py', 'build', '--output', destination / 'runtime/pearruntime'])
     # Windows 10 Edition (UWP) experiment: the DLLs scripts/uwp_cache.py installs, and the pinned Microsoft root
     # certificate Windows Update downloads are checked with (scripts/launcher_uwp.py)
     if not intel:

@@ -8,6 +8,7 @@ written there. The running game is recorded in DATA/java/running.json so Stop ca
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import time
@@ -21,10 +22,13 @@ import launcher_java_install as install
 import launcher_java_instances as instances
 import launcher_java_meta as meta
 import launcher_java_runtime as runtime
+import launcher_java_settings as settings_
 
 LAUNCHER_NAME = 'Blockintosh'
 RUNNING = meta.JAVA / 'running.json'
 PLACEHOLDER = re.compile(r'\$\{([A-Za-z0-9_.]+)\}')
+# a server to join on start: a host name or IPv4 address, and a port if not Minecraft's
+SERVER = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})(?::\d{1,5})?')
 SECRET_KEYS = ('auth_access_token', 'accessToken', 'auth_session')
 
 
@@ -120,8 +124,54 @@ def _strip_unresolved(arguments):
     return result
 
 
-def command(record, info, java, credentials, renderer):
-    """(arguments, the arguments with the token redacted) for this instance."""
+def server_address(address):
+    """'host' or 'host:port' checked for the command line; anything else is refused."""
+    address = (address or '').strip()
+    if not SERVER.fullmatch(address) or (':' in address and not 0 < int(address.rsplit(':', 1)[1]) < 65536):
+        raise RuntimeError('That server address can\'t be joined: ' + address)
+    return address
+
+
+def _join_arguments(game, address):
+    """Join address on start: Mojang's quick play (1.20 and later, already in game) or the older --server and --port."""
+    if '--quickPlayMultiplayer' in game:
+        return game
+    host, _, port = address.partition(':')
+    return game + ['--server', host, '--port', port or '25565']
+
+
+def wrapper(text):
+    """A wrapper command's words (Prism's and Modrinth's: the game starts as its arguments), or none."""
+    try:
+        words = shlex.split(text or '')
+    except ValueError:
+        raise RuntimeError('The wrapper command could not be read: check its quotes.') from None
+    return words
+
+
+def hook(text, title, environment, cwd, emit):
+    """Run a pre-launch or post-exit command as Prism and the Modrinth App do: in a shell, with the instance's
+    variables, its output in the game's log. Returns its exit status."""
+    if not text:
+        return 0
+    emit({'type': 'progress', 'message': 'Running the ' + title + ' command…'})
+    print('› ' + title.capitalize() + ' command: ' + text, flush=True)
+    try:
+        result = subprocess.run(['/bin/sh', '-c', text], cwd=cwd, env=environment, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+    except subprocess.TimeoutExpired:
+        print('The ' + title + ' command was still running after 10 minutes and was stopped.', flush=True)
+        return 124
+    output = result.stdout.decode('utf-8', 'replace').rstrip()
+    if output:
+        print(output, flush=True)
+    return result.returncode
+
+
+def command(record, info, java, credentials, renderer, server=None, options=None):
+    """(arguments, the arguments with the token redacted) for this instance; with server, it joins that on start.
+    options are Java settings (launcher_java_settings): what the instance doesn't set itself comes from them."""
+    options = options if options is not None else settings_.read()
     version_id = info['id']
     game_dir = instances.game_directory(record['id'])
     game_dir.mkdir(parents=True, exist_ok=True)
@@ -131,17 +181,21 @@ def command(record, info, java, credentials, renderer):
     jar_id = info.get('inheritsFrom') or version_id
     classpath = [str(meta.LIBRARIES / file['path']) for file in classpath_files]
     classpath.append(str(meta.VERSIONS / jar_id / (jar_id + '.jar')))
+    # Forge's and NeoForge's module launcher leaves out the jars its -DignoreList names, ${version_name}.jar among
+    # them: the game jar here is named for the game version, so that is the version name it must see
+    version_name = jar_id if any('-DignoreList=' in str(a) for a in (info.get('arguments') or {}).get('jvm') or []) else version_id
     missing = [path for path in classpath if not Path(path).is_file()]
     if missing:
         raise RuntimeError('This instance is missing game files. Repair it and try again.')
     index = (info.get('assetIndex') or {}).get('id') or info.get('assets') or 'legacy'
     assets_root = meta.ASSETS
     legacy_assets = meta.ASSETS / 'virtual' / index if (meta.ASSETS / 'virtual' / index).is_dir() else game_dir / 'resources'
-    width, height = record.get('width'), record.get('height')
+    own_size = bool(record.get('width') and record.get('height'))
+    width, height = (record['width'], record['height']) if own_size else (options.get('width'), options.get('height'))
     values = {
         'natives_directory': str(natives), 'launcher_name': LAUNCHER_NAME, 'launcher_version': launcher_version(),
         'classpath': ':'.join(classpath), 'classpath_separator': ':', 'library_directory': str(meta.LIBRARIES),
-        'version_name': version_id, 'game_directory': str(game_dir), 'assets_root': str(assets_root),
+        'version_name': version_name, 'game_directory': str(game_dir), 'assets_root': str(assets_root),
         'game_assets': str(legacy_assets), 'assets_index_name': index, 'auth_player_name': credentials['name'],
         'auth_uuid': credentials['uuid'].replace('-', ''), 'uuid': credentials['uuid'].replace('-', ''),
         'auth_access_token': credentials['accessToken'], 'accessToken': credentials['accessToken'],
@@ -149,7 +203,10 @@ def command(record, info, java, credentials, renderer):
         'clientid': credentials.get('clientId') or '', 'user_type': 'msa', 'user_properties': '{}',
         'version_type': info.get('type') or 'release',
     }
-    features = {'has_custom_resolution': bool(width and height), 'is_demo_user': False}
+    features = {'has_custom_resolution': bool(width and height), 'is_demo_user': False,
+                'is_quick_play_multiplayer': bool(server)}
+    if server:
+        values['quickPlayMultiplayer'] = server
     if width and height:
         values.update(resolution_width=str(width), resolution_height=str(height))
     if 'arguments' in info and info['arguments'].get('jvm'):
@@ -163,19 +220,27 @@ def command(record, info, java, credentials, renderer):
         if width and height:
             game += ['--width', str(width), '--height', str(height)]
     game = _strip_unresolved(game)
+    if '--graphicsBackend' not in game:
+        game += glue.game_arguments(info, renderer)
+    if server:
+        game = _join_arguments(game, server)
+    if options.get('fullscreen') and not own_size and '--fullscreen' not in game:
+        game.append('--fullscreen')
     logging = (info.get('logging') or {}).get('client') or {}
-    extra = ['-Xmx' + str(record['memory']) + 'M', '-Xdock:name=Minecraft']
+    extra = ['-Xmx' + str(record.get('memory') or options['memory']) + 'M', '-Xdock:name=Minecraft']
     if logging.get('argument') and (logging.get('file') or {}).get('id'):
         config = meta.LOG_CONFIGS / meta.checked_version_id(logging['file']['id'])
         if config.is_file():
             extra.append(logging['argument'].replace('${path}', str(config)))
-    extra += glue.jvm_arguments(info, renderer)
-    extra += list(record.get('jvmArguments') or [])
+    extra += glue.jvm_arguments(info, renderer, java)
+    # every installation's Java arguments, then this one's (a later argument wins)
+    extra += list(options.get('jvmArguments') or []) + list(record.get('jvmArguments') or [])
     # the launcher's own JVM arguments before the classpath and main class that end Mojang's list
     split = jvm.index('-cp') if '-cp' in jvm else len(jvm)
     arguments = [str(java)] + jvm[:split] + extra + jvm[split:] + [info['mainClass']] + game
     if '-cp' not in arguments:
         arguments[-len(game) - 1:-len(game) - 1] = ['-cp', values['classpath']]
+    arguments = wrapper(options.get('wrapper')) + arguments
     secret = credentials['accessToken'] if len(credentials['accessToken']) >= 8 else None
     redacted = ['[redacted]' if secret and secret in argument else argument for argument in arguments]
     return arguments, redacted
@@ -194,19 +259,31 @@ def running():
         return None
 
 
+def java_for(info, emit):
+    """The Java the version plays with: the player's own for its major version, else Blockintosh's."""
+    major = meta.java_major(info)
+    chosen = settings_.java_for(major)
+    if chosen:
+        emit({'type': 'progress', 'message': 'Using your Java ' + str(major) + ' at ' + str(chosen) + '.'})
+        return chosen
+    return runtime.install(major, emit)
+
+
 def prepare(record, emit):
-    """Install anything the instance is missing; returns (version info, java)."""
+    """Install anything the instance is missing; returns (version info, java). Java comes first: Forge's and
+    NeoForge's installer steps run with it."""
     info = instances.version_info(record)
+    java = java_for(info, emit)
     if not install.installed(info):
-        install.install(info, emit, instances.game_directory(record['id']))
-    java = runtime.install(meta.java_major(info), emit)
+        install.install(info, emit, instances.game_directory(record['id']), java)
     return info, java
 
 
-def play(identifier, credentials, emit=None, wait=True):
+def play(identifier, credentials, emit=None, wait=True, server=None):
     emit = emit or (lambda event: print(json.dumps(event), flush=True))
     if running():
         raise RuntimeError('A Java Edition game is already running.')
+    server = server_address(server) if server else None
     record = instances.read(identifier)
     if credentials.get('offline'):
         emit({'type': 'progress', 'message': 'Microsoft can\'t be reached, so ' + credentials['name'] +
@@ -222,15 +299,24 @@ def play(identifier, credentials, emit=None, wait=True):
             raise RuntimeError('Sodium and Iris aren\'t downloaded yet, and Modrinth can\'t be reached.') from None
         emit({'type': 'progress', 'message': 'Modrinth can\'t be reached; playing with the Sodium and Iris already here.'})
     renderer = glue.effective(info, record.get('renderer') or glue.DEFAULT)
-    arguments, redacted = command(record, info, java, credentials, renderer)
+    options = settings_.read()
+    arguments, redacted = command(record, info, java, credentials, renderer, server, options)
     game_dir = instances.game_directory(record['id'])
     logs = game_dir / 'logs'
     logs.mkdir(parents=True, exist_ok=True)
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith(('PYTHON', 'DYLD_', 'BOM_', 'WINE', 'SSL_CERT'))}
+    environment.update(options['environment'])
+    environment.update(glue.environment(renderer, environment))
     environment['JAVA_HOME'] = str(Path(java).parents[1])
-    print('Minecraft ' + info['id'] + ' with ' + ('WineMetalGL (OpenGL 4.6)' if renderer == 'winemetalgl'
-                                                 else 'Apple OpenGL') + ', Java at ' + str(java), flush=True)
+    # what Prism, MultiMC and the Modrinth App give their commands
+    environment.update(INST_ID=record['id'], INST_NAME=record.get('name') or '', INST_DIR=str(game_dir.parent),
+                       INST_MC_DIR=str(game_dir), INST_JAVA=str(java))
+    code = hook(options['preLaunch'], 'pre-launch', environment, game_dir, emit)
+    if code:
+        raise RuntimeError('The pre-launch command in Java settings failed (exit ' + str(code) + '), so Minecraft '
+                           'didn\'t start.')
+    print('Minecraft ' + info['id'] + ' with ' + glue.NAMES[renderer] + ', Java at ' + str(java), flush=True)
     with (logs / 'blockintosh-launch.log').open('w') as log:
         log.write(' '.join(redacted) + '\n\n')
         log.flush()
@@ -259,6 +345,9 @@ def play(identifier, credentials, emit=None, wait=True):
             except RuntimeError:
                 pass
     print('Minecraft exited with status ' + str(code) + '.', flush=True)
+    status = hook(options['postExit'], 'post-exit', environment, game_dir, lambda event: None)
+    if status:
+        print('The post-exit command ended with status ' + str(status) + '.', flush=True)
     return code
 
 

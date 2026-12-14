@@ -6,16 +6,20 @@ import SwiftUI
 
 extension LauncherPage {
     /// The game's tabs, in the header's order; the other pages sit at the bottom of the sidebar.
-    static let gameTabs: [LauncherPage] = [.play, .builds, .worlds, .mods, .profiles]
+    static let gameTabs: [LauncherPage] = [.play, .builds, .worlds, .mods, .profiles, .gameSettings]
     static let launcherPages: [LauncherPage] = [.accounts, .activity, .settings]
     var isGameTab: Bool { Self.gameTabs.contains(self) || isJavaOnly }
     /// Java Edition's own tabs, which Bedrock and the Navigate menu leave out
     var isJavaOnly: Bool { self == .resourcePacks || self == .shaders }
+    /// The Navigate menu's name, which tells the two settings pages apart.
+    var menuTitle: String { self == .settings ? "General Settings" : rawValue }
     /// The tab's label: Builds are the launcher's "Installations".
     var tabTitle: String {
         switch self {
         case .builds: "Installations"
         case .activity: "Launch activity"
+        case .settings: "General settings"
+        case .gameSettings: "Settings"
         default: rawValue
         }
     }
@@ -45,6 +49,7 @@ struct LauncherSidebar: View {
                 }
             }.padding(.top, 6)
             Spacer(minLength: 20)
+            partner
             ForEach(LauncherPage.launcherPages) { destination in
                 item(selected: page == destination, label: destination.tabTitle) { navigate(destination) } content: {
                     Image(systemName: destination.symbol).font(.system(size: 15, weight: .medium)).frame(width: 26, height: 26)
@@ -59,6 +64,21 @@ struct LauncherSidebar: View {
         .background(LauncherTheme.sidebar)
         .launcherGlass(cornerRadius: 0)
         .overlay(alignment: .trailing) { Rectangle().fill(Color.black.opacity(LauncherGlass.on ? 0.15 : 0.45)).frame(width: 1) }
+    }
+
+    /// Our hosting partner (VoltraPartner), laid out as a game's row. The arrow says it leaves the launcher.
+    private var partner: some View {
+        item(selected: false, label: VoltraPartner.sidebarTitle + " " + VoltraPartner.sidebarDetail + VoltraPartner.name,
+             action: VoltraPartner.open) {
+            VoltraTile(size: 26, cornerRadius: 5)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(VoltraPartner.sidebarTitle).font(.system(size: 11, weight: .heavy))
+                (Text(VoltraPartner.sidebarDetail) + Text(VoltraPartner.name).foregroundStyle(VoltraPartner.yellow))
+                    .font(.system(size: 10, weight: .medium))
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold)).foregroundStyle(LauncherTheme.muted)
+        }.help(VoltraPartner.help).accessibilityHint(VoltraPartner.hint)
     }
 
     /// The signed-in account, as the launcher shows it above its games; its menu switches profiles.

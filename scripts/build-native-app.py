@@ -220,6 +220,11 @@ if args.development:
     if gdk_cache.problems(gdk_cache.BUILD) and not gdk_cache.problems(gdk_cache.CACHE):
         gdk_cache.copy(gdk_cache.CACHE, gdk_cache.BUILD)
         print('Installed the committed GDK runtime (assets/compiled-gdk) into artifacts/gdk-build.', flush=True)
+    # The WinRT DLLs every Minecraft launch installs (assets/compiled-winrt), the same way.
+    import winrt_cache
+    if winrt_cache.problems(winrt_cache.BUILD) and not winrt_cache.problems(winrt_cache.CACHE):
+        winrt_cache.copy(winrt_cache.CACHE, winrt_cache.BUILD)
+        print('Installed the committed WinRT DLLs (assets/compiled-winrt) into artifacts/winrt-build.', flush=True)
     if args.fex_only:
         # Only the FEX lanes (VKD3D-Proton, Mullion): the MetalSharp runtime, checked like Play does, and its
         # arm64 game hosts. The Rosetta engine and GPTK are not installed or needed.
@@ -250,15 +255,20 @@ elif args.test_base_app:
         raise RuntimeError('A test candidate requires a separate output and a full packaged build.')
     backend = bundle / 'Resources/backend'
     subprocess.run(['/bin/cp', '-cR', str(args.test_base_app / 'Contents/Resources/backend'), str(backend)], check=True)
+    # An installed app's files can be read-only; this candidate overwrites some of them below
+    subprocess.run(['/bin/chmod', '-R', 'u+w', str(backend)], check=True)
     for path in ROOT.joinpath('scripts').glob('*.py'):
         if path.name.startswith('launcher_') or (backend / 'scripts' / path.name).exists() or path.name in ('install-metalsharp.py', 'dungeons-handoff.py', 'ios_native_poc.py'):
             shutil.copy2(path, backend / 'scripts' / path.name)
     # Minecraft for iOS's PearRuntime, built for this candidate (scripts/package-native-backend.py does the same)
     subprocess.run([sys.executable, str(ROOT / 'scripts/ios_native_poc.py'), 'build', '--output',
                     str(backend / 'runtime/pearruntime')], env=env, check=True)
-    # the Dungeons and Legends compatibility DLLs (launcher_dungeons.py)
+    # the Dungeons and Legends compatibility DLLs (launcher_dungeons.py), and a DirectX 11 launch's d3d12.dll
+    # (launcher_graphics.directx11), what DLL injection loads ahead of a client DLL (launcher_dll_injection.py) and
+    # System32's GameInput.dll (launch-experiment.py)
     (backend / 'artifacts/dll-injector').mkdir(parents=True, exist_ok=True)
-    for name in ('dungeons_version.dll', 'legends_d3d12.dll'):
+    for name in ('dungeons_version.dll', 'legends_d3d12.dll', 'directx11_d3d12.dll', 'd3d11on12.dll',
+                 'Windows.Web.Http.dll', 'gameinput_forward.dll'):
         shutil.copy2(ROOT / 'artifacts/dll-injector' / name, backend / 'artifacts/dll-injector' / name)
     for name in ('sources.lock.json', 'levilamina-index.json', 'release.json', 'THIRD_PARTY_NOTICES.md', 'LICENSE'):
         shutil.copy2(ROOT / name, backend / name)

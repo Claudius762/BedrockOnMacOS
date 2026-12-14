@@ -17,7 +17,8 @@ the profile's Xbox account the way Windows 10 Edition does (launcher_xbox.prepar
 
 Nothing here gets around a store's ownership check. A Steam build checks ownership through the Steam client: the launch
 runs the installation's own Steam (from its Steam library, or the Wine prefix it is installed in) in the game's prefix
-first (start_steam), and Steam decides.
+first (start_steam), and Steam decides. A game in the library of Blockintosh's own Steam (SET UP STEAM, launcher_steam)
+is found there without LOCATE, and runs in that Steam's prefix, where the player signed in.
 """
 import json
 import os
@@ -82,11 +83,11 @@ LOCATIONS = STATE / 'locations.json'
 GDK_DLL = ROOT / 'artifacts/gdk-build/xgameruntime.dll'
 DUNGEONS_COMPAT = ROOT / 'artifacts/dll-injector/dungeons_version.dll'
 LEGENDS_COMPAT = ROOT / 'artifacts/dll-injector/legends_d3d12.dll'
-GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3')
+GPTK_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'fex-d3dmetal')
 # Renderers: Dungeons is D3D11 (Unreal Engine 4); Dungeons II is D3D12 (its Agility SDK ships beside it).
 ROSETTA_BACKENDS = ('d3dmetal', 'd3dmetal-gptk3', 'dxmt')
-FEX_BACKENDS = {'dungeons': ('fex-mullion',), 'dungeons2': ('fex-vkd3d', 'fex-mullion'),
-                'legends': ('fex-vkd3d', 'fex-mullion')}
+FEX_BACKENDS = {'dungeons': ('fex-mullion', 'fex-d3dmetal'), 'dungeons2': ('fex-vkd3d', 'fex-mullion', 'fex-d3dmetal'),
+                'legends': ('fex-vkd3d', 'fex-mullion', 'fex-d3dmetal')}
 DEFAULT_BACKEND = 'd3dmetal-gptk3'
 # Game hosts: the Dock app each game runs as, per lane (scripts/build-game-host.py --dungeons)
 HOST_NAMES = {('dungeons', 'rosetta'): 'MinecraftDungeonsGameHost.app', ('dungeons', 'fex'): 'MinecraftDungeonsFEXGameHost.app',
@@ -165,9 +166,11 @@ def inspect(game, folder):
     steam = (any(root.glob('Engine/Binaries/ThirdParty/Steamworks/*/Win64/steam_api64.dll'))
              or (root / shipping_of(root).parent / 'steam_api64.dll').is_file())
     client = steam_install(root, _locations().get(STEAM_KEY)) if steam else {}
+    import launcher_steam
     return {'game': game, 'name': details['name'], 'path': str(root), 'executable': shipping_of(root).as_posix(),
             'gdk': identity(root) is not None, 'steam': steam,
-            'steamClient': client.get('client'), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None),
+            # Blockintosh's own Steam (launcher_steam): the game then runs in that Steam's prefix
+            'steamClient': client.get('client'), 'ownSteam': steam and launcher_steam.owns(client.get('client')), 'steamAppId': client.get('appId') or (details['steamAppId'] if steam else None),
             # a Microsoft Store download (launcher_dungeons_store): how it was installed, and its encrypted executables
             'store': store.method_for(game, root), 'encrypted': store.encrypted(root)}
 
@@ -260,21 +263,55 @@ def _locations():
         return {}
 
 
+# Games the player took out of Blockintosh while Blockintosh's own Steam still has them installed (locations.json):
+# they aren't found there again until the player locates one
+STEAM_DECLINED = 'steamDeclined'
+
+
+def _declined(locations):
+    value = locations.get(STEAM_DECLINED)
+    return [game for game in value if game in GAMES] if isinstance(value, list) else []
+
+
 def locate(game, folder):
     record = inspect(game, folder)
     from launcher_profiles import atomic_json
     locations = _locations()
     locations[game] = record['path']
+    if game in _declined(locations):
+        locations[STEAM_DECLINED] = [other for other in _declined(locations) if other != game]
     atomic_json(LOCATIONS, locations)
     return record
 
 
 def forget(game):
     require_game(game)
+    import launcher_steam
     from launcher_profiles import atomic_json
     locations = _locations()
-    if locations.pop(game, None) is not None:
+    path = locations.pop(game, None)
+    if path is not None:
+        if launcher_steam.games().get(game) == path:
+            locations[STEAM_DECLINED] = sorted({*_declined(locations), game})
         atomic_json(LOCATIONS, locations)
+
+
+def adopt_steam_games():
+    """Take up the games Blockintosh's own Steam has finished installing, for a game with no installation located
+    (or whose located folder is gone). Returns the games taken up."""
+    import launcher_steam
+    locations = _locations()
+    taken = []
+    for game, path in launcher_steam.games().items():
+        located = locations.get(game)
+        if (located and Path(located).is_dir()) or game in _declined(locations):
+            continue
+        try:
+            locate(game, path)
+        except RuntimeError:
+            continue   # not what its manifest says (still being written, or another game's folder)
+        taken.append(game)
+    return taken
 
 
 def status():
@@ -338,7 +375,11 @@ def prefix_for(game, profile, backend):
 def prefixes_with_engines():
     """(prefix, runtime ID) for every Dungeons prefix, for scrubbing sign-in leftovers (launcher_xbox.sign_out)."""
     import launcher_metalsharp
+    import launcher_steam
     found = []
+    if (launcher_steam.PREFIX / 'system.reg').is_file() and launcher_steam.lane():
+        # Blockintosh's own Steam: its games run, and sign in to Xbox, in its prefix
+        found.append((launcher_steam.PREFIX, launcher_steam.engine_of(launcher_steam.lane())))
     for lane, engine in (('rosetta', ENGINE), ('fex', launcher_metalsharp.ENGINE)):
         folder = STATE / 'prefixes' / lane
         if folder.is_dir():
@@ -357,8 +398,19 @@ def game_running(game):
     return result.returncode == 0
 
 
-def running_games():
-    """The games running now, for the launcher's Stop buttons (launcher status) and the mods page."""
+def launched_marker(game):
+    """A file there while a game play() started runs: the status poll checks only those games."""
+    return STATE / 'launched' / game
+
+
+def running_games(launched_only=False):
+    """The games running now, for the launcher's Stop buttons (launcher status) and the mods page. launched_only, for
+    the launcher's status poll: only games started from here, or any while Blockintosh's own Steam runs (a game
+    started from Steam itself), as each check is a scan of every process, every few seconds of a Bedrock session."""
+    if launched_only:
+        import launcher_steam
+        steam = launcher_steam.session_running()
+        return [game for game in GAMES if (steam or launched_marker(game).exists()) and game_running(game)]
     return [game for game in GAMES if game_running(game)]
 
 
@@ -368,8 +420,17 @@ def stop(game):
     prefixes that had a Wine session."""
     import launcher_metalsharp
     import launcher_quit
+    import launcher_steam
     require_game(game)
     stopped = []
+    record = status().get(game) or {}
+    if record.get('ownSteam') and (launcher_steam.PREFIX / 'system.reg').is_file():
+        # played with Blockintosh's own Steam: the game and Steam run in that Steam's prefix
+        launcher_quit.request(launcher_steam.PREFIX)
+        if launcher_steam.stop_sessions():
+            stopped.append('steam')
+        else:
+            launcher_quit.consume(launcher_steam.PREFIX)
     for lane, engine in (('rosetta', ENGINE), ('fex', launcher_metalsharp.ENGINE)):
         folder = STATE / 'prefixes' / lane / game
         try:
@@ -415,7 +476,7 @@ def environment(game, backend, prefix):
                    GST_PLUGIN_SCANNER_1_0=str(wine.parent.parent / 'libexec/gstreamer-1.0/gst-plugin-scanner'))
     else:
         env['WINEMSYNC'] = '0'
-    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+    if backend in GPTK_BACKENDS:
         # GPTK keeps its own identity (AMD Compatibility Mode), as for Bedrock without GPTK DLSS
         env['D3DM_VENDOR_ID'] = '0x1002'
     env.update(WINEPREFIX=str(prefix), BOM_CPU_RUNTIME=runtime_id(backend), BOM_GRAPHICS_BACKEND=backend,
@@ -619,7 +680,7 @@ def renderer_settings(game, profile, env, prefix, backend):
     """The profile's MetalFX spatial upscaling and sharpening for the renderer, as Bedrock and Windows 10 Edition use
     them. Ray tracing and DLSS stay off: they belong to Minecraft's own RTX renderer."""
     import launcher_graphics as graphics
-    if backend in ('d3dmetal', 'd3dmetal-gptk3'):
+    if backend in GPTK_BACKENDS:
         import launcher_metalfx as gptk
         gptk.configure_launch(profile, env, backend)
         if env.get('BOM_METALFX_SPATIAL_FACTOR'):
@@ -820,13 +881,27 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
     if record.get('missing'):
         raise RuntimeError(record['problem'] + ' Locate it again.')
     backend = resolve_backend(game, engine, backend, announce=True)
-    prefix = prefix_for(game, profile, backend)
+    # A game installed with Blockintosh's own Steam runs in that Steam's prefix, where the player signed in to it;
+    # any other in its own prefix for this profile and lane.
+    import launcher_steam
+    shared = bool(record['steam'] and record.get('ownSteam'))
+    if shared:
+        others = [GAMES[other]['name'] for other, found in status().items()
+                  if other != game and found and found.get('ownSteam') and game_running(other)]
+        if others:
+            raise RuntimeError('Close ' + others[0] + ' first: it is running with Blockintosh\'s Steam, which ' +
+                               details['name'] + ' needs too.')
+    prefix = launcher_steam.PREFIX if shared else prefix_for(game, profile, backend)
     env, plan = environment(game, backend, prefix)
     # Controllers reach the game through Wine's SDL bus, as they do Bedrock (scripts/launcher_controllers.py). Its
     # environment must be in place before wineboot starts WineBus; without the bus, a controller never becomes an
     # XInput pad in these prefixes, with or without Steam.
     launcher_controllers.environment(env, wine_for(backend))
-    prepare_prefix(game, profile, backend, env)
+    if shared:
+        # made by Set Up Steam; updated in place when the selected runtime isn't the one it last ran on
+        launcher_steam.prepare(wine_for(backend), env, lane_of(backend))
+    else:
+        prepare_prefix(game, profile, backend, env)
     launcher_controllers.apply(wine_for(backend), prefix, env)
     quiet_crash_dialogs(wine_for(backend), prefix, env)
     display_settings(backend, prefix, env)
@@ -903,9 +978,16 @@ def play(game, profile, engine, backend=None, *, metal_hud=False):
               (' (Xbox Game Pass).' if record.get('store') == 'gamepass' else '.'), flush=True)
         command = store.licensed(command, env, profile, record, folder, folder / shipping.parent)
     launcher_quit.consume(prefix)   # forget an earlier quit request
+    launched = launched_marker(game)
+    try:
+        launched.parent.mkdir(parents=True, exist_ok=True)
+        launched.touch()
+    except OSError:
+        pass
     try:
         code = run_streamed(command, env=env, cwd=str(folder / shipping.parent))
     finally:
+        launched.unlink(missing_ok=True)
         if renewal is not None:
             renewal.stop()
         if broker is not None:

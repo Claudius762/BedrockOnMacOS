@@ -12,6 +12,7 @@ import os
 import sys
 
 from launcher_paths import INTEL, PACKAGED
+import launcher_java_activity as activity
 import launcher_java_addons as addons
 import launcher_java_auth as auth
 import launcher_java_content as content
@@ -20,7 +21,9 @@ import launcher_java_install as install
 import launcher_java_instances as instances
 import launcher_java_launch as launch
 import launcher_java_meta as meta
+import launcher_java_modpacks as modpacks
 import launcher_java_runtime as runtime
+import launcher_java_settings as settings
 
 LOCK = meta.JAVA / 'operation.lock'
 
@@ -35,9 +38,11 @@ def output(value):
 
 def status():
     ok, reason = glue.available()
+    vulkan, vulkan_reason = glue.vulkan_available()
     current = launch.running()
     return {
         'intel': INTEL, 'winemetalgl': ok, 'winemetalglReason': reason, 'renderers': list(glue.RENDERERS),
+        'vulkan': vulkan, 'vulkanReason': vulkan_reason,
         'instances': instances.listing(), 'accounts': auth.listing(), 'runtimes': runtime.installed(),
         'running': {'instance': current['instance'], 'started': current.get('started')} if current else None,
         'unsupported': instances.unsupported(),
@@ -48,7 +53,8 @@ def versions(include):
     listed = meta.versions(('release', *include))
     latest = listed.get('latest') or {}
     return {'latest': {'release': latest.get('release'), 'snapshot': latest.get('snapshot')},
-            'versions': [dict(entry, winemetalgl=not INTEL and not _lwjgl2(entry)) for entry in listed['versions']]}
+            'versions': [dict(entry, winemetalgl=not INTEL and not _lwjgl2(entry), vulkan=not INTEL and _vulkan(entry))
+                         for entry in listed['versions']]}
 
 
 def _lwjgl2(entry):
@@ -56,14 +62,21 @@ def _lwjgl2(entry):
     return (entry.get('releaseTime') or '') < '2017-10-25'
 
 
+def _vulkan(entry):
+    """Versions Minecraft can draw with Vulkan itself, from 26.2-snapshot-2 on."""
+    return (entry.get('releaseTime') or '') >= '2026-04-09T12'
+
+
 def instance_info(identifier):
     record = instances.read(identifier)
     info = instances.version_info(record)
     summary = instances.summary(record)
+    vulkan, vulkan_reason = glue.vulkan_available(info)
     summary.update(installed=install.installed(info), java=meta.java_major(info),
                    renderer=record.get('renderer') or glue.DEFAULT,
                    effectiveRenderer=glue.effective(info, record.get('renderer') or glue.DEFAULT),
-                   winemetalgl=glue.available(info)[0], winemetalglReason=glue.available(info)[1])
+                   winemetalgl=glue.available(info)[0], winemetalglReason=glue.available(info)[1],
+                   vulkan=vulkan, vulkanReason=vulkan_reason)
     return summary
 
 
@@ -81,10 +94,13 @@ def parser():
     result = argparse.ArgumentParser(prog='launcher_service.py java-*')
     commands = result.add_subparsers(dest='command', required=True)
     commands.add_parser('java-status')
+    commands.add_parser('java-dashboard')
+    commands.add_parser('java-settings')
+    commands.add_parser('java-settings-set').add_argument('--json', required=True, help='a JSON object of settings to change')
     listed = commands.add_parser('java-versions')
     listed.add_argument('--include', action='append', default=[], choices=('snapshot', 'old_beta', 'old_alpha'))
     loaders = commands.add_parser('java-loader-versions')
-    loaders.add_argument('--loader', required=True, choices=('fabric', 'quilt'))
+    loaders.add_argument('--loader', required=True, choices=tuple(meta.LOADERS))
     loaders.add_argument('--game', required=True)
     addon_list = commands.add_parser('java-addon-versions')
     addon_list.add_argument('--addon', required=True, choices=tuple(addons.ADDONS))
@@ -135,14 +151,31 @@ def parser():
     edit.add_argument('--width', type=int)
     edit.add_argument('--height', type=int)
     edit.add_argument('--default-size', action='store_true', help='forget the window size')
+    edit.add_argument('--default-memory', action='store_true', help='use the memory in Java settings')
     edit.add_argument('--account')
     commands.add_parser('java-instance-link').add_argument('--path', required=True)
+    packs = commands.add_parser('java-modpack-search')
+    packs.add_argument('--source', default='modrinth', choices=modpacks.SOURCES)
+    packs.add_argument('--query', default='')
+    packs.add_argument('--game')
+    packs.add_argument('--loader')
+    packs.add_argument('--offset', type=int, default=0)
+    packs.add_argument('--sort', default='relevance', choices=modpacks.SORTS)
+    commands.add_parser('java-modpack-versions').add_argument('--project', required=True)
+    pack_install = commands.add_parser('java-modpack-install')
+    pack_install.add_argument('--project', required=True)
+    pack_install.add_argument('--version', help='the pack version; the newest release when left out')
+    pack_install.add_argument('--name')
+    pack_import = commands.add_parser('java-modpack-import')
+    pack_import.add_argument('--path', required=True, help='a .mrpack or CurseForge modpack .zip')
+    pack_import.add_argument('--name')
     duplicate = commands.add_parser('java-instance-duplicate')
     duplicate.add_argument('--instance', required=True)
     duplicate.add_argument('--name')
     play = commands.add_parser('java-play')
     play.add_argument('--instance', required=True)
     play.add_argument('--account')
+    play.add_argument('--server', help='host or host:port to join once the game starts')
     commands.add_parser('java-stop')
     commands.add_parser('java-sign-in')
     commands.add_parser('java-offline').add_argument('--enabled', required=True, choices=('on', 'off'))
@@ -181,6 +214,21 @@ def main(argv):
     # read-only
     if command == 'java-status':
         return output(status())
+    if command == 'java-settings':
+        # Java settings, and the Java versions Blockintosh has downloaded
+        return output({'settings': settings.read(), 'runtimes': runtime.installed()})
+    if command == 'java-settings-set':
+        try:
+            changes = json.loads(args.json)
+        except ValueError:
+            raise RuntimeError('The Java settings could not be read.') from None
+        return output({'settings': settings.write(changes, probe=runtime.probe), 'runtimes': runtime.installed()})
+    if command == 'java-dashboard':
+        # the classic Play page: playtime by day and the servers joined most recently
+        listing = instances.listing()
+        return output({'activity': activity.week(listing), 'servers': activity.recent_servers(listing),
+                       'allServers': activity.all_servers(listing),
+                       'defaultIcon': activity.default_server_icon(meta.VERSIONS.glob('*/*.jar'))})
     if command == 'java-versions':
         return output(versions(args.include))
     if command == 'java-loader-versions':
@@ -198,6 +246,10 @@ def main(argv):
         return output(content.installed(args.instance, args.kind))
     if command == 'java-instance':
         return output(instance_info(args.instance))
+    if command == 'java-modpack-search':
+        return output(modpacks.search(args.source, args.query, args.game, args.loader, args.offset, args.sort))
+    if command == 'java-modpack-versions':
+        return output({'versions': modpacks.versions(args.project)})
     if command == 'java-stop':
         return output({'stopped': launch.stop()})
 
@@ -222,14 +274,23 @@ def main(argv):
             if args.account is not None:
                 changes['account'] = auth.find(args.account)['id'] if args.account else None
             record = instances.edit(args.instance, **changes)
-            if args.default_size or args.account == '':
+            if args.default_size or args.default_memory or args.account == '':
                 current = instances.read(args.instance)
                 if args.default_size:
                     current.update(width=None, height=None)
+                if args.default_memory:
+                    current['memory'] = None
                 if args.account == '':
                     current['account'] = None
                 record = instances.summary(instances.write(current))
             return output(record)
+        # (these stream progress; the last event, "installed", names the new installation)
+        if command == 'java-modpack-install':
+            modpacks.install(args.project, args.version, args.name, emit)
+            return None
+        if command == 'java-modpack-import':
+            modpacks.import_pack(args.path, args.name, emit)
+            return None
         if command == 'java-instance-link':
             return output(instances.link(args.path))
         if command == 'java-instance-duplicate':
@@ -241,8 +302,8 @@ def main(argv):
         if command in ('java-install', 'java-repair'):
             record = instances.read(args.instance)
             info = instances.version_info(record, refresh=command == 'java-repair')
-            install.install(info, emit, instances.game_directory(record['id']))
-            runtime.install(meta.java_major(info), emit)
+            java = launch.java_for(info, emit)
+            install.install(info, emit, instances.game_directory(record['id']), java)
             addons.ensure(record.get('addons'), record['game'], record['loader'], instances.game_directory(record['id']), emit,
                           record.get('addonVersions'))
             glue.effective(info, record.get('renderer') or glue.DEFAULT) == 'winemetalgl' and glue.stage(info)
@@ -250,7 +311,9 @@ def main(argv):
         if command == 'java-play':
             record = instances.read(args.instance)
             emit({'type': 'progress', 'message': 'Signing in to Minecraft: Java Edition…'})
-            code = launch.play(record['id'], credentials(record, args.account), emit=emit)
+            if args.server:
+                emit({'type': 'progress', 'message': 'Minecraft joins ' + launch.server_address(args.server) + ' once it starts.'})
+            code = launch.play(record['id'], credentials(record, args.account), emit=emit, server=args.server)
             if code not in (0, 130, 143, -2, -15):
                 raise SystemExit(1)
             return None

@@ -65,13 +65,16 @@ class IOSServiceTests(unittest.TestCase):
             return {'running': True, 'log': 'log'}
         with patch.object(ios.acquire, 'installed', return_value=[{'version': '1.26.62', 'sha256': 'x', 'path': 'ipa'}]), \
                 patch.object(ios, 'game_pid', return_value=None), patch.object(ios.native, 'launch', side_effect=launch), \
-                patch.object(ios.native, 'RUNTIME', self.folder), patch('builtins.print'):
+                patch.object(ios.native, 'RUNTIME', self.folder), patch('builtins.print'), patch.dict(os.environ):
+            os.environ.pop('BOM_BACKGROUND_FPS', None)
             (self.folder / 'libPearRuntime.dylib').write_bytes(b'')
             ios.play('1.26.62')
-            self.assertEqual(launched, {'BOM_VSYNC': 'off', 'BOM_FRAME_LIMIT': '144'})
+            self.assertEqual(launched, {'BOM_VSYNC': 'off', 'BOM_FRAME_LIMIT': '144', 'BOM_BACKGROUND_FPS': '30'})
+            # the launcher's own background cap, when it passes one
+            os.environ['BOM_BACKGROUND_FPS'] = '45'
             ios.set_frame_pacing(True, 0)
             ios.play('1.26.62')
-            self.assertEqual(launched, {'BOM_VSYNC': 'on', 'BOM_FRAME_LIMIT': '0'})
+            self.assertEqual(launched, {'BOM_VSYNC': 'on', 'BOM_FRAME_LIMIT': '0', 'BOM_BACKGROUND_FPS': '45'})
 
     def test_kept_copies_are_library_builds_newest_first(self):
         for version in ('1.26.62', '1.26.100', '1.21.0'):

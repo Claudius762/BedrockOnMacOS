@@ -181,7 +181,7 @@ def verify(app, game=None):
                 # Wine 2.0's base runtime and GPTK 3 target macOS 15. Only
                 # the separately selected GPTK 4 renderer has the newer gate.
                 if (backend / 'runtime/wine/.blockintosh-runtime.json').is_file() and path.is_relative_to(backend / 'runtime'):
-                    if 'd3dmetal-gptk4-beta3' in path.parts:
+                    if 'd3dmetal-gptk4-beta4' in path.parts:
                         required_minimum = release['minimumGameMacOS']
                     elif 'd3dmetal-gptk3' in path.parts:
                         required_minimum = release['minimumGameMacOSByBackend']['d3dmetal-gptk3']
@@ -253,7 +253,7 @@ print(json.dumps({'python':sys.executable,'runtime':str(paths.RUNTIME_ROOT),'dat
         print(run([wine, '--version'], env=env).stdout, end='', flush=True)
         probe = scratch / 'runtime-load-probe'
         run(['/usr/bin/xcrun', 'clang', '-arch', 'x86_64', ROOT / 'tests/runtime_load_probe.c', '-o', probe])
-        renderer = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta3/external/D3DMetal.framework/Versions/A/D3DMetal'
+        renderer = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta4/external/D3DMetal.framework/Versions/A/D3DMetal'
         print(run([probe, renderer], env=env).stdout, end='', flush=True)
         for host in ('MinecraftGameHost.app', 'MinecraftPreviewGameHost.app', 'MinecraftUWPGameHost.app'):
             print(run([backend / 'artifacts' / host / 'Contents/MacOS/MinecraftGameHost', '--verify'], env=env).stdout, end='', flush=True)
@@ -335,7 +335,7 @@ print('Saved-pacing ARM unified sign-in engine/Python bootstrap, clean native pi
                 gdk_probe = scratch / 'gdk-probe.exe'
                 run([compiler, ROOT / 'tests/graphics_probe.c', '-o', graphics_probe, '-luuid'])
                 run([compiler, ROOT / 'tests/gdk_load_probe.c', '-o', gdk_probe])
-                gptk = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta3'
+                gptk = backend / 'runtime/wine/share/metalsharp/runtime/d3dmetal-gptk4-beta4'
                 probe_env = dict(env, WINEPREFIX=str(prefix), WINEDEBUG='-all',
                     CX_ACTIVE_GRAPHICS_BACKEND='d3dmetal',
                     WINE_GPTK_LIBD3DSHARED_PATH=str(gptk / 'external/libd3dshared.dylib'),

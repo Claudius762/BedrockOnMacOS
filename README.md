@@ -59,8 +59,9 @@ Known limits:
   restored, recovered and repaired.
 - **Worlds and add-ons.** Backups, `.mcworld` export, and import of worlds,
   packs, add-ons, templates and skin packs, including through Finder's Open
-  With. FEX and Rosetta share worlds and add-ons within a profile.
-- **Runtimes.** Blockintosh Wine 7.0 for both FEX and Rosetta. Rosetta offers
+  With. FEX and Rosetta share worlds and add-ons within a profile. See
+  [docs/shared-minecraft-content.md](docs/shared-minecraft-content.md).
+- **Runtimes.** Blockintosh Wine 9.0 for both FEX and Rosetta. Rosetta offers
   Apple's GPTK 4 and GPTK 3 (D3DMetal) and experimental Mullion. FEX uses
   VKD3D-Proton by default, with Mullion as an alternative. Experimental RTX
   ray tracing and DLSS via MetalFX depend on the renderer and content.
@@ -72,6 +73,20 @@ Known limits:
 - **Enhancements.** Opt-in LeviLamina client mod loader (choose, upgrade or
   downgrade its version, with a LeviMC mod library), BetterRTX presets, a
   native Vanilla RTX tuner and DLL injection, all in Add-ons → Enhancements.
+  From 0.7.1, client DLLs such as Vesper and Latite work with DLL injection,
+  on GPTK too. See
+  [docs/optional-enhancements.md](docs/optional-enhancements.md).
+- **Minecraft: Java Edition** (0.7.1). Runs natively on Java (Azul Zulu,
+  downloaded for you) without Wine, with OpenGL 4.6 on Metal through
+  WineMetalGL. Installations of any release, snapshot or old version, vanilla,
+  Fabric or Quilt, with Sodium and Iris; mods, resource packs and shader packs
+  from Modrinth or CurseForge; and your Prism Launcher, MultiMC, Modrinth App,
+  CurseForge and Minecraft Launcher instances, played in their own folders.
+  Recent servers can be joined from the Play page in one click, and Settings
+  has the Java settings other Java launchers have: memory, your own Java per
+  version, Java arguments and environment variables, the game window, and
+  pre-launch, wrapper and post-exit commands. See
+  [docs/java-edition.md](docs/java-edition.md).
 - **More Minecraft games** (0.7.0). Minecraft Dungeons, Dungeons II and
   Legends, downloaded from the Microsoft Store or Xbox Game Pass with your own
   account, or located, Steam copies included (they run with your own Steam
@@ -89,8 +104,12 @@ Known limits:
   silicon with Metal (PearRuntime), at the Mac's own resolution, with keyboard
   and mouse. Turn it on in Settings → Experimental. See
   [docs/ios-backend-phase1.md](docs/ios-backend-phase1.md).
+- **Play, Cancel and Stop.** While a game starts, Play turns into a red Cancel
+  that stops the launch; while it's open, a red Stop that quits it.
 - **Controllers.** Navigate the launcher and play with a controller.
-  DualSense and DualShock 4 mappings are set up automatically.
+  DualSense, DualShock 4 and Nintendo Switch pads are set up automatically,
+  with the Switch pads' buttons in the Xbox layout. See
+  [docs/controllers.md](docs/controllers.md).
 - **Online.** Xbox presence, an online friends list and Discord Rich Presence.
 - **Updates.** Sparkle updates, with small delta downloads between recent
   releases.
@@ -104,10 +123,11 @@ included. See [docs/unified-auth.md](docs/unified-auth.md).
 |---|---|
 | Mac | Apple silicon, or an Intel Mac with `Blockintosh Intel.app` (experimental) |
 | Intel Macs | MacOS 15.0 or later. VKD3D-Proton needs an AMD GPU; DXVK also runs on Intel graphics |
-| Fex Runtime | MacOS 27.0 or later |
+| Launcher | MacOS 15.0 or later |
+| FEX gameplay | MacOS 27.0 or later |
 | Rosetta with GPTK 3 | MacOS 15.4 or later, Rosetta installed |
 | Rosetta with GPTK 4 | MacOS 27.0 or later, Rosetta installed |
-| Mullion / VKD3D-Proton | MacOS 15.0 or later |
+| Mullion on Rosetta | MacOS 15.0 or later |
 | Game | A Microsoft account with a Minecraft for Windows license |
 | Dungeons, Dungeons II, Legends | Your own copy: Microsoft Store, Xbox Game Pass or Steam |
 
@@ -116,12 +136,37 @@ included. See [docs/unified-auth.md](docs/unified-auth.md).
 Download the latest release from the
 [website](https://blockintosh.multision.dev) or the
 [releases page](https://github.com/multision/blockintosh-releases/releases).
-Unzip it, move `Blockintosh.app` to Applications and open it. On an Intel
-Mac, download `Blockintosh-Intel-<version>.zip` and use `Blockintosh Intel.app`
-instead. The packaged app
+Open the disk image and drag `Blockintosh.app` to Applications, then open it.
+On an Intel Mac, download `Blockintosh-Intel-<version>.dmg` and use
+`Blockintosh Intel.app` instead. The packaged app
 includes its backend and runtimes, so you do not need this repository to play.
 Setup help and troubleshooting are on the
 [documentation page](https://blockintosh.multision.dev/docs.html).
+
+## AI disclosure
+
+AI is used in this project. Blockintosh is AI-assisted engineering, not vibe
+coding: it is built by developers who already know how to code, and every
+decision and code change is reviewed, tested and confirmed by them before it
+ships. That is one reason releases come slowly and the project is still a
+beta.
+
+- **Which AI.** Mainly Codex Astra, Claude Fable and Claude Opus.
+- **Review.** Every commit is audited before it is merged, contributors'
+  commits included.
+- **Your Microsoft account.** Blockintosh has no sign-in of its own. You sign
+  in on Microsoft's own page, and the app keeps the token it gets back
+  privately, in your Keychain. It is never shared.
+- **Your data.** Blockintosh collects nothing: no analytics and no tracking.
+- **Microsoft's protections.** Blockintosh uses a modified
+  [Xodus](https://github.com/xodus-gaming/xodus), which supports more than
+  Xodus does on its own, and adds Windows 10 Edition (UWP) support for things
+  such as Xbox achievements. It doesn't tamper with your account or get
+  around Microsoft's handling of it.
+
+This is the maintainers' answer to
+[issue #27](https://github.com/multision/BedrockOnMacOS/issues/27#issuecomment-7427522074),
+where the full statement is.
 
 ## Building from source
 
@@ -183,11 +228,14 @@ python3 scripts/install-metalsharp.py
 ```
 
 ```bash
-python3 scripts/build-gdk.py && python3 scripts/build-winrt.py && python3 scripts/build-gameinput.py
+python3 scripts/gdk_cache.py install && python3 scripts/winrt_cache.py install
 ```
 
-`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI,
-and `build-gdk.py` needs them, so check it finished before building the GDK.
+`install-metalsharp.py` downloads the pinned Wine runtimes with the GitHub CLI.
+The last step installs the prebuilt GDK runtime and WinRT DLLs, which every
+Bedrock launch needs. Only a change to `patches/gdk`, `patches/winegdk`,
+`native/winrt` or the WineGDK pin needs them built again, with `build-gdk.py`
+and `build-winrt.py` (see [docs/beta-release.md](docs/beta-release.md)).
 
 Xbox-linked launches also need the GDK threading delegate. Download the pinned
 [GDK-Proton 10-32 archive](https://github.com/Weather-OS/GDK-Proton/releases/tag/release10-32)
@@ -272,24 +320,10 @@ artifacts/launcher-python/bin/python3 -B scripts/check-profile-lifecycle.py
 | `scripts/` | Python backend, build, packaging and diagnostic scripts |
 | `patches/` | Changes to Xodus, WineGDK, Wine runtimes, Mullion and VKD3D-Proton |
 | `tests/` | Python regression tests and native probes |
-| `docs/` | Design notes, investigations, release notes and validation records |
+| `docs/` | Design notes, the release process and release notes ([index](docs/README.md)) |
 | `licenses/` | Third-party license texts bundled with the app |
 | `news/` | Launcher news feed |
 | `sites/blockintosh` | Project website |
-
-The project's earlier README, with the original investigation notes, is kept
-as [docs/development-history.md](docs/development-history.md).
-
-## AI disclosure
-
-AI tools are used in developing Blockintosh, mainly Codex Astra, Claude
-Fable and Claude Opus. The codebase is a mixture of human-written and
-AI-written code, and every change is tested before it is merged or shipped.
-
-Blockintosh collects no analytics. Microsoft sign-in happens on Microsoft's
-own page, and the token the app receives is kept on your Mac and is not
-shared. See [issue #27](https://github.com/multision/BedrockOnMacOS/issues/27)
-for the fuller answer.
 
 ## Contributing
 

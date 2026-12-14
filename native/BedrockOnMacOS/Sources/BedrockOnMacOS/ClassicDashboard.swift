@@ -57,6 +57,7 @@ struct ClassicDashboard: View {
     private var statusHeader: some View {
         HStack(spacing: 10) {
             Spacer()
+            VoltraBanner().padding(.trailing, 8)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(model.gameStatusTitle).font(.system(size: 9, weight: .heavy))
@@ -65,7 +66,7 @@ struct ClassicDashboard: View {
                         Text(subtitle).font(.system(size: 8, weight: .bold)).monospacedDigit()
                             .foregroundStyle(LauncherTheme.wallpaperSecondary).lineLimit(1)
                     }
-                }.frame(maxWidth: 260, alignment: .trailing)
+                }
             }
             Button { navigate(model.busy || model.running ? .activity : .builds) } label: {
                 Group {
@@ -88,8 +89,11 @@ struct ClassicDashboard: View {
             HStack(spacing: 18) {
                 if let progress = model.buildDownload {
                     BuildDownloadIndicator(progress: progress)
+                } else if model.canCancelLaunch(nil) || model.cancellingLaunch(nil) {
+                    // waiting on the launch: Play becomes a red Cancel
+                    LaunchCancelButton(cancelling: model.cancellingLaunch(nil), status: model.status, action: model.cancelLaunch)
                 } else if model.busy && !model.running {
-                    LauncherLoadingButton(title: model.status.hasPrefix("Starting") ? "STARTING" : "PREPARING", symbol: "play.fill")
+                    LauncherLoadingButton(title: model.closingGame(nil) ? "CLOSING…" : model.status.hasPrefix("Starting") ? "STARTING" : "PREPARING", symbol: "play.fill")
                 } else if model.running {
                     // The game is open: Play becomes Stop (Cmd+Opt+Q), in red
                     Button(action: model.quitGame) {

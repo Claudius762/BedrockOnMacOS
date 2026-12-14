@@ -9,6 +9,13 @@ enum LauncherImages {
         value.totalCostLimit = 48 * 1024 * 1024; return value
     }()
     private static let artworkPaths = NSCache<NSString, NSString>()
+    /// Folders found to have no artwork, and when: views ask on every redraw, and listing a game's asset folder each
+    /// time was main-thread disk work. Checked again after a minute, in case the build's files changed.
+    private static let missingArtwork = NSCache<NSString, NSDate>()
+    private static func knownMissing(_ key: String) -> Bool {
+        guard let checked = missingArtwork.object(forKey: key as NSString) else { return false }
+        return Date().timeIntervalSince(checked as Date) < 60
+    }
     private static let assets = NSCache<NSString, NSImage>()
     static func asset(_ asset: LauncherAsset) -> NSImage? {
         let key = asset.rawValue as NSString
@@ -30,6 +37,7 @@ enum LauncherImages {
         for candidate in ([buildPath].compactMap { $0 } + installed) where !candidate.isEmpty {
             let key = ("hero:" + candidate) as NSString
             if let cached = artworkPaths.object(forKey: key) { return cached as String }
+            if knownMissing(key as String) { continue }
             let directory = URL(fileURLWithPath: candidate).appendingPathComponent("data/gui/dist/hbui/assets")
             if let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path),
                let name = files.sorted().first(where: { $0.hasPrefix("Realms_Default_Thumbnail_3840-") && $0.hasSuffix(".jpg") }) {
@@ -37,11 +45,13 @@ enum LauncherImages {
                 artworkPaths.setObject(path as NSString, forKey: key)
                 return path
             }
+            missingArtwork.setObject(NSDate(), forKey: key)
         }
         return nil
     }
     static func gameArtworkPath(_ buildPath: String) -> String? {
         if let cached = artworkPaths.object(forKey: buildPath as NSString) { return cached as String }
+        if knownMissing(buildPath) { return nil }
         let build = URL(fileURLWithPath: buildPath)
         let directory = build.appendingPathComponent("data/gui/dist/hbui/assets")
         let path: String
@@ -58,7 +68,10 @@ enum LauncherImages {
                   FileManager.default.fileExists(atPath: url.path) {
             // The iOS edition's kept copies are an IPA, not an unpacked game: Blockintosh's own art.
             path = url.path
-        } else { return nil }
+        } else {
+            missingArtwork.setObject(NSDate(), forKey: buildPath as NSString)
+            return nil
+        }
         artworkPaths.setObject(path as NSString, forKey: buildPath as NSString)
         return path
     }
@@ -116,6 +129,8 @@ enum LauncherAsset: String, CaseIterable {
     case legendsKeyArt = "legends-key-art.webp"
     /// The Microsoft Store listing's hero art (without a title) for Minecraft: Java & Bedrock Edition for PC (9NXP44L49SHJ)
     case javaKeyArt = "java-key-art.webp"
+    /// Java Edition's Discord news card: Discord's own key visual (logo and characters on blurple)
+    case discordCard = "discord-card.webp"
     /// The new UI's Editor button: an 8×8 pixel pencil, drawn as a template
     case editorPencil = "editor-pencil.png"
     /// The new UI's notifications button: a 9×9 pixel bell, drawn as a template
@@ -124,6 +139,8 @@ enum LauncherAsset: String, CaseIterable {
     case themePalette = "theme-palette.png"
     /// The new UI's delete button on the Dungeons, Dungeons II and Legends pages: a 9×9 pixel trash can, a template
     case deleteTrash = "delete-trash.png"
+    /// Our hosting partner Voltra.gg's logo (VoltraPartner.swift)
+    case voltraMark = "voltra-mark.svg"
 }
 
 struct LauncherAssetImage: View {
@@ -204,8 +221,9 @@ struct MinecraftArtwork: View {
         GeometryReader { geometry in
             ZStack {
                 if let buildPath, let path = LauncherImages.gameArtworkPath(buildPath), let image = LauncherImages.load(path) {
+                    // scaledToFill reaches past the clip for clicks: the shape keeps them to the frame
                     Image(nsImage: image).resizable().scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped().contentShape(Rectangle())
                     (violet ? LauncherTheme.blue : Color.black).opacity(violet ? 0.48 : 0.22)
                 } else { BlockLandscape(violet: violet) }
             }

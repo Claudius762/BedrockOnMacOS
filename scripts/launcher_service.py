@@ -25,6 +25,7 @@ import launcher_enhancements as enhancements
 import launcher_levilamina as levilamina
 import launcher_levimc_mods as levimc_mods
 import launcher_dll_injection as dll_injection
+import launcher_dll_clients as dll_clients
 import launcher_metalsharp as metalsharp
 import launcher_fex_metalfx as fex_metalfx
 import launcher_fex_features as fex_features
@@ -37,6 +38,7 @@ import launcher_news
 from launcher_shortcuts import create_shortcut
 import launcher_xbox as xbox
 import launcher_dungeons as dungeons
+import launcher_steam as steam
 import launcher_dungeons_store as dungeons_store
 import launcher_dungeons_mods as dungeon_mods
 import launcher_nexus as nexus
@@ -52,6 +54,7 @@ import launcher_uwp as uwp
 import launcher_ios as ios
 import launcher_transition as transition
 import launcher_treatment_cache as treatment_cache
+import launcher_caches as caches
 import launcher_friends
 import launcher_notifications
 import launcher_runtime_compat as runtime_compat
@@ -62,6 +65,9 @@ import launcher_diagnostics as diagnostics
 import launcher_auth
 from launcher_requirements import require_game_macos, require_rosetta
 from launcher_process import run_streamed
+import launcher_engine
+import launcher_failure as failure
+from launcher_requirements import require_installed_location
 
 ROOT = Path(__file__).resolve().parent.parent
 XODUS = launcher_auth.core_path() if launcher_auth.enabled() else ROOT / 'upstream/xodus/target/release/xodus-cli'
@@ -165,8 +171,12 @@ def acquire_build(source, destination, env):
                            + '. ' + str(error)) from error
     authentication_failed = False
     space_failed = False
+    devices_full = False
     def observe(line):
-        nonlocal authentication_failed, space_failed
+        nonlocal authentication_failed, space_failed, devices_full
+        # Microsoft's device limit reads as a refused license; it is neither a sign-in nor an ownership problem
+        if launcher_auth.DEVICE_GROUP_MARKER in line:
+            devices_full = True
         # Older Xodus builds can print a license error and still exit zero.
         # Keep recovery specific without copying service response bodies here.
         if xodus_authentication_failed(line):
@@ -183,11 +193,14 @@ def acquire_build(source, destination, env):
     if space_failed:
         raise RuntimeError('Minecraft download stopped because there is not enough free space in '
                            + str(destination) + '. Free space on that volume and retry. See the download output for the required size.')
+    if devices_full:
+        raise RuntimeError(launcher_auth.DEVICE_GROUP_FULL)
     if authentication_failed:
         if code:
             raise store_session_rejected(env, 'the download')
-        lookup = ('Microsoft rejected the Xbox package lookup for Latest from Microsoft. '
-                  'Choose a numbered version in Builds and retry. You can also refresh Store sign-in. '
+        lookup = ('Microsoft rejected the Xbox package lookup for Latest from Microsoft Store. '
+                  'Numbered versions in Builds come from a community index that can be hours behind a new release, '
+                  'so sign in again first. '
                   if source in {product[0] for product in PRODUCTS.values()} else '')
         raise RuntimeError(lookup + 'Microsoft Store sign-in could not be authenticated. Open Microsoft Store sign-in '
                            'in Accounts or Profiles, sign in again with the account that owns Minecraft, '
@@ -236,6 +249,10 @@ def download_build(edition, version, env, *, side_by_side=False):
                         launcher_installation.verify(Path(existing['path']))
                     except RuntimeError:
                         continue
+                    if version == 'latest':
+                        # Microsoft rolls a release out over hours: until it reaches this account, Latest is the
+                        # build already installed. Say so instead of looking like a fresh install.
+                        print(json.dumps({'type': 'already-latest', 'version': existing['version']}), flush=True)
                     return Path(existing['path'])
             # The staging suffix makes publication collision-free. The manifest
             # version, rather than the catalogue label, identifies the build.
@@ -295,7 +312,27 @@ def effective_backend(engine, backend, profile=None):
     return metalsharp.graphics_for(engine, backend)
 
 
+def steam_status(args, engine):
+    """Blockintosh's own Steam for the Manage installation tab, with the Steam folder the player located (if any)."""
+    try:
+        wine = dungeons.wine_for(dungeons.resolve_backend(
+            args.game, engine, args.graphics_backend or graphics_backend.read_backend(args.profile)))
+    except (KeyError, OSError, RuntimeError):
+        wine = None
+    located = dungeons._locations().get(dungeons.STEAM_KEY)
+    return {**steam.status(wine), 'located': located if located and Path(located).is_file() and not steam.owns(located) else None}
+
+
+def steam_guard(game, action):
+    """Refuse what would stop Blockintosh's Steam while a game is playing with it."""
+    for other, record in dungeons.status().items():
+        if record and record.get('ownSteam') and dungeons.game_running(other):
+            raise RuntimeError('Close ' + dungeons.GAMES[other]['name'] + ' before ' + action +
+                               ': it is running with Blockintosh\'s Steam.')
+
+
 def require_runtime(engine, backend):
+    require_installed_location()
     if INTEL and engine != ENGINE:
         raise RuntimeError('Blockintosh Intel runs Minecraft on Blockintosh Wine Intel. Select it in Settings → Runtime.')
     require_game_macos(effective_backend(engine, backend))
@@ -377,7 +414,13 @@ def indexed_versions(payload, edition):
 
 
 def catalogue(edition):
+    return catalogue_status(edition)['builds']
+
+
+def catalogue_status(edition):
+    """The community index's builds, with when it was fetched; stale when the saved copy stands in for it."""
     cache = ARTIFACTS / 'launcher/catalogue.json'
+    stale = False
     try:
         request = urllib.request.Request(INDEX, headers={'User-Agent': 'BedrockOnMacOS-dev'})
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -388,7 +431,12 @@ def catalogue(edition):
         if not cache.is_file():
             raise RuntimeError('Could not load the build catalogue; check your network connection.')
         payload = json.loads(cache.read_text())
-    return indexed_versions(payload, edition)
+        stale = True
+    try:
+        fetched = cache.stat().st_mtime
+    except OSError:
+        fetched = time.time()
+    return {'builds': indexed_versions(payload, edition), 'fetchedAt': fetched, 'stale': stale}
 
 
 def main():
@@ -413,7 +461,8 @@ def main():
     for name in ('enhancements-status', 'enhancement-install', 'enhancement-remove', 'enhancement-tune', 'enhancement-folder',
                  'enhancement-enable', 'enhancement-mod-install', 'enhancement-mod-remove', 'enhancement-mod-candidates',
                  'enhancement-dll-add', 'enhancement-dll-remove', 'enhancement-dll-setting', 'enhancement-levilamina-versions',
-                 'enhancement-mod-library', 'enhancement-mod-library-install'):
+                 'enhancement-mod-library', 'enhancement-mod-library-install',
+                 'enhancement-dll-client-catalogue', 'enhancement-dll-client-check-update', 'enhancement-dll-client-install'):
         enhancement = commands.add_parser(name)
         enhancement.add_argument('--game-dir', type=Path, required=True)
         if name in ('enhancement-install', 'enhancement-remove', 'enhancement-enable'):
@@ -440,12 +489,20 @@ def main():
                                      help="check GitHub for new releases: when the index is older than six hours (auto)")
         if name == 'enhancement-dll-add':
             enhancement.add_argument('--source', type=Path, required=True, help='A 64-bit Windows .dll')
+        if name == 'enhancement-dll-client-install':
+            enhancement.add_argument('--client', choices=tuple(dll_clients.CLIENTS), required=True,
+                                     help="Download a client DLL from its own release page into DLL injection")
+        if name == 'enhancement-dll-client-check-update':
+            enhancement.add_argument('--refresh', choices=('auto', 'force'), default='auto',
+                                     help='check the clients\' release pages again: when the last check is over an hour old (auto)')
         if name in ('enhancement-dll-remove', 'enhancement-dll-setting'):
             enhancement.add_argument('--dll', required=name == 'enhancement-dll-remove')
         if name == 'enhancement-dll-setting':
             enhancement.add_argument('--enabled', choices=('on', 'off'))
             enhancement.add_argument('--delay', type=int, choices=dll_injection.DELAYS)
             enhancement.add_argument('--dll-enabled', choices=('on', 'off'))
+            enhancement.add_argument('--directx11', choices=('on', 'off'),
+                                     help='Start Minecraft with DirectX 11 while DLLs load (client DLLs such as Vesper)')
         if name == 'enhancement-tune':
             enhancement.add_argument('--pack', required=True)
             for option in ('fog', 'emissivity', 'roughness'):
@@ -479,7 +536,7 @@ def main():
     watch.add_argument('--account', required=True)
     watch.add_argument('--edition', choices=('release', 'preview'), default='release')
     news = commands.add_parser('news')
-    news.add_argument('--edition', choices=('release', 'preview', 'uwp'), default='release')
+    news.add_argument('--edition', choices=('release', 'preview', 'uwp', 'java'), default='release')
     news.add_argument('--version', help='for --edition uwp: the build whose changelog to show')
     news.add_argument('--force', action='store_true')
     mods = commands.add_parser('mods-search')
@@ -533,6 +590,7 @@ def main():
     delete_game.add_argument('--game-dir', type=Path, required=True)
     versions = commands.add_parser('catalogue')
     versions.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
+    versions.add_argument('--details', action='store_true', help='Also say when the index was fetched and whether it is a saved copy')
     download = commands.add_parser('download')
     download.add_argument('--edition', choices=(*PRODUCTS, uwp.EDITION) if uwp.enabled() else PRODUCTS, default='release')
     download.add_argument('--version', default='latest')
@@ -562,6 +620,8 @@ def main():
         if name == 'shortcut':
             command.add_argument('--destination', type=Path, required=True)
             command.add_argument('--template-app', type=Path, default=ROOT / 'artifacts/BedrockOnMacOS.app')
+    # Repair Windows environment (Settings): the profile's Windows files set up again around its worlds and sign-ins
+    commands.choices['repair'].add_argument('--rebuild-windows', action='store_true')
     backend = commands.add_parser('graphics-backend')
     backend.add_argument('--backend', choices=graphics_backend.SELECTABLE_BACKENDS, required=True)
     gptk_install = commands.add_parser('install-gptk3')
@@ -599,6 +659,10 @@ def main():
     cache_setting.add_argument('--enabled', choices=('on', 'off'), required=True)
     cache_clear = commands.add_parser('clear-treatment-cache')
     cache_clear.add_argument('--edition', choices=PRODUCTS, required=True)
+    # Settings → App & storage: what each cache takes, and clearing one (launcher_caches)
+    commands.add_parser('cache-status')
+    clear_caches = commands.add_parser('cache-clear')
+    clear_caches.add_argument('--kind', choices=caches.KINDS, required=True)
     compatibility = commands.add_parser('runtime-compatibility', aliases=['preview-compatibility'])
     compatibility.add_argument('--enabled', choices=('on', 'off'), required=True)
     commands.add_parser('discord-presence', help='Launcher-owned local Discord IPC worker')
@@ -617,6 +681,16 @@ def main():
     dungeons_locate.add_argument('--folder', type=Path, required=True)
     dungeons_steam = commands.add_parser('dungeons-steam', help='The Steam folder for Steam editions')
     dungeons_steam.add_argument('--folder', type=Path, required=True)
+    # Blockintosh's own Steam, for the games' Steam editions (scripts/launcher_steam.py)
+    for name, text in (('steam-status', 'Blockintosh\'s own Steam: whether it is set up, running, and its games'),
+                       ('steam-setup', 'Download Valve\'s installer and install Steam for Windows'),
+                       ('steam-open', 'Open Steam, to sign in and install games'),
+                       ('steam-close', 'Close Steam'),
+                       ('steam-uninstall', 'Delete Blockintosh\'s Steam, with the games installed in it')):
+        steam_command = commands.add_parser(name, help=text)
+        steam_command.add_argument('--game', choices=tuple(dungeons.GAMES), default='dungeons')
+        steam_command.add_argument('--engine', choices=SUPPORTED_ENGINES)
+        steam_command.add_argument('--graphics-backend', choices=graphics_backend.SELECTABLE_BACKENDS)
     dungeons_forget = commands.add_parser('dungeons-forget')
     dungeons_forget.add_argument('--game', choices=tuple(dungeons.GAMES), required=True)
     dungeons_stop = commands.add_parser('dungeons-stop', help="Stop a running Dungeons or Legends game (the launcher's Stop button)")
@@ -668,6 +742,19 @@ def main():
         command.add_argument('--world', required=True)
         if name == 'export-world':
             command.add_argument('--destination', type=Path, required=True)
+    # Skin packs the launcher copies into every profile's premium_cache at launch (scripts/launcher_global_skins.py)
+    commands.add_parser('global-skins-list')
+    skins_add = commands.add_parser('global-skins-add')
+    skins_add.add_argument('--source', type=Path, required=True, help='A skin pack: its .mcpack, .zip or folder')
+    skins_add.add_argument('--replace', action='store_true', help='Use this version of a pack already in the library')
+    skins_remove = commands.add_parser('global-skins-remove')
+    skins_remove.add_argument('--pack', required=True, help='The pack UUID')
+    skins_setting = commands.add_parser('global-skins-setting')
+    skins_setting.add_argument('--pack', help='The pack UUID')
+    for option in ('enabled', 'release', 'preview'):
+        skins_setting.add_argument('--' + option, choices=('on', 'off'))
+    skins_setting.add_argument('--touch-lru', choices=('on', 'off'),
+                               help="Also mark the packs as just used in the game's premium_cache .lru.json (off by default)")
     args = parser.parse_args()
     # Before anything writes: a restorable snapshot if a different Blockintosh build last used this data.
     try:
@@ -677,6 +764,12 @@ def main():
                   '. Restore them in Settings if this build misbehaves.', file=sys.stderr, flush=True)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print('Could not save the previous build\'s launcher state: ' + str(error), file=sys.stderr, flush=True)
+    # Before anything reads a profile's settings: profiles played before automatic defaults keep the ones they had
+    try:
+        import launcher_defaults
+        launcher_defaults.settle_on_start(DATA)
+    except OSError as error:
+        print('Could not keep existing profiles\' graphics settings: ' + str(error), file=sys.stderr, flush=True)
     if getattr(args, 'metalfx_nvidia', False) and not getattr(args, 'metalfx', False):
         parser.error('--metalfx-nvidia requires --metalfx')
     if args.command == 'discord-presence':
@@ -688,6 +781,23 @@ def main():
         return
     if args.command == 'profile-list':
         print(json.dumps({**profile_inventory(), 'removedProfiles': lifecycle.removed_profiles()}))
+        return
+    if args.command.startswith('global-skins-'):
+        # Not tied to a profile or the operation lock: the library has its own lock, and a
+        # change reaches the game at the next launch.
+        import launcher_global_skins as global_skins
+        on = lambda value: None if value is None else value == 'on'
+        if args.command == 'global-skins-add':
+            print(json.dumps(global_skins.add(args.source, replace=args.replace)))
+        elif args.command == 'global-skins-remove':
+            print(json.dumps(global_skins.remove(args.pack)))
+        elif args.command == 'global-skins-setting':
+            if args.pack is None and (args.enabled, args.release, args.preview) != (None, None, None):
+                raise ValueError('Name the skin pack to change.')
+            print(json.dumps(global_skins.configure(args.pack, enabled=on(args.enabled), release=on(args.release),
+                                                    preview=on(args.preview), touch_lru=on(args.touch_lru))))
+        else:
+            print(json.dumps({'packs': global_skins.packs(), **global_skins.settings(), 'path': str(global_skins.store())}))
         return
     engine = canonical_engine(getattr(args, 'engine', None) or args.runtime)
     # Identity operations do not consume a runtime prefix. Archived identities
@@ -732,6 +842,11 @@ def main():
         receipt = enhancements.root_for(prefix, game, 'levilamina') / 'receipt.json'
         installed = enhancements.read_json(receipt).get('version') if receipt.is_file() and not receipt.is_symlink() else None
         print(json.dumps(levilamina.versions(index, selected_game['version'], installed, error)))
+    elif args.command in ('enhancement-dll-client-catalogue', 'enhancement-dll-client-check-update'):
+        # Latite and Flarial for DLL injection: the catalogue reads the last check, check-update asks their release
+        # pages (no operation lock: nothing in the profile changes)
+        refresh = args.refresh if args.command == 'enhancement-dll-client-check-update' else 'never'
+        print(json.dumps(dll_clients.catalogue(prefix, game, selected_game.get('packageVersion'), refresh)))
     elif args.command == 'enhancement-folder':
         folder = enhancements.root_for(prefix, game, 'levilamina') / 'payload/mods'
         if not (folder / 'LeviLamina/manifest.json').is_file():
@@ -755,7 +870,7 @@ def main():
         # The iOS edition's game counts as running too: the launcher's Play button and quit key follow it.
         ios_running = ios.enabled() and ios.game_pid() is not None
         print(json.dumps({'installed': games, 'running': game_state['running'] or ios_running, 'iosRunning': ios_running,
-                          'dungeonsRunning': dungeons.running_games(),
+                          'dungeonsRunning': dungeons.running_games(launched_only=True),
                           'gameSession': game_state,
                           'graphics': read_graphics(prefix, identifier=args.profile),
                           'graphicsByEdition': {edition: read_graphics(prefix, edition, args.profile) for edition in PRODUCTS},
@@ -795,11 +910,13 @@ def main():
                           'worlds': saves, 'worldActivity': world_activity(prefix, saves),
                           'packs': installed_packs(prefix), 'skinPath': skin, **account_state}))
     elif args.command == 'content-status':
-        saves = worlds(prefix)
+        # polled through a whole game: worlds and packs are scanned again when they change, or after a minute
+        import launcher_content
+        saves, packs = launcher_content.while_playing(prefix)
         print(json.dumps({'worlds': saves, 'worldActivity': world_activity(prefix, saves),
-                          'packs': installed_packs(prefix), 'gameSession': game_session.snapshot(prefix, saves),
+                          'packs': packs, 'gameSession': game_session.snapshot(prefix, saves),
                           # polled while the launcher is busy, as it is for the whole of a Dungeons or Legends game
-                          'dungeonsRunning': dungeons.running_games()}))
+                          'dungeonsRunning': dungeons.running_games(launched_only=True)}))
     elif args.command == 'news':
         print(json.dumps(launcher_news.latest(args.edition, force=args.force, version=args.version)))
     elif args.command == 'mods-search':
@@ -846,12 +963,24 @@ def main():
         payload = xbox.preauth._load_online_preauth(folder / 'winegdk-preauth/device.json')
         print(json.dumps({'available': pictures.fetch_gamerpic(folder, payload or {}, force=args.force)}))
     elif args.command == 'catalogue':
-        print(json.dumps([{'version': build['version']} for build in uwp.catalogue()] if args.edition == uwp.EDITION
-                         else catalogue(args.edition)))
+        if args.details:
+            print(json.dumps({'builds': [{'version': build['version']} for build in uwp.catalogue()],
+                              'fetchedAt': None, 'stale': False} if args.edition == uwp.EDITION
+                             else catalogue_status(args.edition)))
+        else:
+            print(json.dumps([{'version': build['version']} for build in uwp.catalogue()] if args.edition == uwp.EDITION
+                             else catalogue(args.edition)))
     elif args.command == 'worlds':
         print(json.dumps(worlds(prefix)))
     elif args.command == 'dungeons-status':
+        dungeons.adopt_steam_games()
         print(json.dumps(dungeons.status()))
+    elif args.command == 'steam-status':
+        print(json.dumps(steam_status(args, engine)))
+    elif args.command == 'steam-close':
+        steam_guard(args.game, 'closing Steam')
+        steam.close_steam()
+        print(json.dumps(steam_status(args, engine)))
     elif args.command == 'dungeons-locate':
         print(json.dumps(dungeons.locate(args.game, args.folder)))
     elif args.command == 'dungeons-steam':
@@ -877,14 +1006,18 @@ def main():
     elif args.command == 'dungeons-mods-files':
         print(json.dumps(dungeon_mods.files(args.game, args.project, args.page)))
     elif args.command == 'dungeons-mods-installed':
-        print(json.dumps({'mods': dungeon_mods.installed(args.game), 'gameFolder': dungeon_mods.game_folder_mods(args.game),
-                          'running': dungeon_mods.game_running(args.game)}))
+        mods, game_folder = dungeon_mods.installed(args.game), dungeon_mods.game_folder_mods(args.game)
+        dungeon_mods.check(args.game, mods, game_folder)   # problem: made for an earlier version of the game
+        print(json.dumps({'mods': mods, 'gameFolder': game_folder, 'running': dungeon_mods.game_running(args.game)}))
     elif args.command == 'nexus-account':
         print(json.dumps(nexus.status()))
     elif args.command == 'nexus-validate':
         print(json.dumps(nexus.validate()))
     elif args.command == 'nexus-forget':
         print(json.dumps(nexus.forget()))
+    elif args.command == 'cache-status':
+        # only reads; clearing takes the lock and the running-game gate below
+        print(json.dumps(caches.status()))
     else:
         DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (DATA / 'operation.lock').open('a') as lock:
@@ -902,6 +1035,23 @@ def main():
                 code = dungeons.play(args.game, args.profile, engine, backend, metal_hud=args.metal_hud)
                 if code:
                     raise SystemExit(code)
+            elif args.command == 'steam-uninstall':
+                steam_guard(args.game, 'uninstalling Steam')
+                steam.uninstall()
+            elif args.command in ('steam-setup', 'steam-open'):
+                backend = dungeons.resolve_backend(args.game, engine, args.graphics_backend or graphics_backend.read_backend(args.profile))
+                require_runtime(engine, backend)
+                wine = dungeons.wine_for(backend)
+                if steam.needs_update(wine):
+                    steam_guard(args.game, 'switching Steam to another runtime')
+                environment, _ = dungeons.environment(args.game, backend, steam.PREFIX)
+                if args.command == 'steam-setup':
+                    steam.setup(wine, environment, dungeons.lane_of(backend))
+                else:
+                    # its progress goes to the log; the answer is the status alone
+                    steam.open_steam(wine, environment, dungeons.lane_of(backend),
+                                     emit=lambda message: print(message, file=sys.stderr, flush=True))
+                    print(json.dumps(steam_status(args, engine)))
             elif args.command == 'dungeons-download':
                 try:
                     dungeons_store.download(args.game, args.profile, args.method, args.folder)
@@ -1047,7 +1197,7 @@ def main():
                     print('GPTK MetalFX sharpening saved for this profile: ' + ('automatic' if args.sharpness == 'auto' else args.sharpness + '%') + '. Applies on the next launch.', flush=True)
             elif args.command == 'gptk-rtx-setting':
                 gptk_metalfx.save_ray_tracing(args.profile, args.backend, args.enabled == 'on')
-                print(('GPTK 4' if args.backend == 'd3dmetal' else 'GPTK 3') + ' ray tracing ' +
+                print(('GPTK 3' if args.backend == 'd3dmetal-gptk3' else 'GPTK 4') + ' ray tracing ' +
                       ('enabled' if args.enabled == 'on' else 'disabled') + ' for this profile’s next launch.', flush=True)
             elif args.command == 'gptk-dlss-setting':
                 gptk_metalfx.save(args.profile, args.enabled == 'on')
@@ -1059,9 +1209,14 @@ def main():
             elif args.command == 'clear-treatment-cache':
                 treatment_cache.clear(prefix, args.edition, args.profile,
                                       emit=lambda message: print(message, flush=True))
+            elif args.command == 'cache-clear':
+                if dungeons.running_games():
+                    raise RuntimeError('Close Minecraft Dungeons, Dungeons II and Legends first.')
+                caches.clear(args.kind, emit=lambda message: print(message, flush=True))
             elif args.command == 'graphics-backend':
                 if args.backend.startswith('fex-') != (engine == metalsharp.ENGINE):
                     raise RuntimeError('Select graphics for the active CPU runtime.')
+                require_game_macos(args.backend)
                 plan = graphics_backend.runtime_plan(args.backend)
                 if not plan['available']:
                     raise RuntimeError('Install the selected graphics runtime in Settings first.')
@@ -1119,15 +1274,18 @@ def main():
                 dll_injection.add(prefix, game, args.source)
             elif args.command == 'enhancement-dll-remove':
                 dll_injection.remove(prefix, game, args.dll)
+            elif args.command == 'enhancement-dll-client-install':
+                dll_clients.install(prefix, game, args.client, selected_game.get('packageVersion'))
             elif args.command == 'enhancement-dll-setting':
-                if args.enabled is None and args.delay is None and args.dll_enabled is None:
+                if args.enabled is None and args.delay is None and args.dll_enabled is None and args.directx11 is None:
                     raise ValueError('Choose a DLL injection setting.')
                 if args.dll_enabled is not None and args.dll is None:
                     raise ValueError('Name the DLL to enable or disable.')
                 dll_injection.configure(prefix, game,
                                         enabled=None if args.enabled is None else args.enabled == 'on',
                                         delay=args.delay, dll=args.dll,
-                                        dll_enabled=None if args.dll_enabled is None else args.dll_enabled == 'on')
+                                        dll_enabled=None if args.dll_enabled is None else args.dll_enabled == 'on',
+                                        directx11=None if args.directx11 is None else args.directx11 == 'on')
                 print('DLL injection settings saved. Apply on the next launch.', flush=True)
             elif args.command == 'enhancement-enable':
                 enhancements.set_enabled(prefix, game, args.id, args.enabled == 'on')
@@ -1215,7 +1373,7 @@ def main():
                         try:
                             code = uwp.play(args.game_dir, args.profile, selected_backend,
                                             preauth=env.get('WINEGDK_PREAUTH_DEVICE') if online else None,
-                                            licensed=licensed, metal_hud=args.metal_hud)
+                                            licensed=licensed, metal_hud=args.metal_hud, launch_env=env)
                         finally:
                             if renewal is not None:
                                 renewal.stop()
@@ -1232,21 +1390,39 @@ def main():
                         arke = arke_settings.prepare(args.profile, prefix, args.game_dir, selected_backend)
                     command = game_command(args.game_dir, prefix, engine, selected_backend,
                                            getattr(args, 'debug_channels', diagnostics.DEFAULT_DEBUG_CHANNELS))
+                    # DLL injection's DirectX 11 setting: client DLLs hook DirectX 11 where DirectX 12 stalls them
+                    directx11 = (args.command == 'play' and not getattr(args, 'metalfx', False) and
+                                 dll_injection.directx11(prefix, args.game_dir.resolve()))
+                    if directx11 and selected_backend not in dll_injection.DIRECTX11_BACKENDS:
+                        print('DLL injection: this renderer has no DirectX 11 mode, so Minecraft starts with DirectX 12. '
+                              'Choose Rosetta with GPTK in Settings → Runtime for DirectX 11.', flush=True)
+                        directx11 = False
+                    if directx11:
+                        command.append('--disable-d3d12')
+                        print('DLL injection: Minecraft starts with DirectX 11 for its client DLLs '
+                              '(DLSS, MetalFX, ray tracing and shader packs are DirectX 12\'s and stay off).', flush=True)
                     if getattr(args, 'advanced_freeze_diagnostics', False):
                         command.append('--advanced-freeze-diagnostics')
                     if getattr(args, 'metalfx', False):
                         command.append('--metalfx')
                     if getattr(args, 'metalfx_nvidia', False):
                         command.append('--metalfx-nvidia')
-                    elif (args.command == 'play' and not getattr(args, 'metalfx', False) and
+                    elif (args.command == 'play' and not getattr(args, 'metalfx', False) and not directx11 and
                           selected_backend in gptk_metalfx.BACKENDS and gptk_metalfx.enabled(args.profile)):
                         # The profile's DLSS via MetalFX for GPTK: Apple's bridge with an NVIDIA identity
                         command.append('--gptk-dlss')
-                    if args.command == 'play' and selected_backend in gptk_metalfx.RAY_TRACING:
+                    if args.command == 'play' and selected_backend in gptk_metalfx.RAY_TRACING and not directx11:
                         command += ['--gptk-dxr', 'on' if gptk_metalfx.ray_tracing(args.profile, selected_backend) else 'off']
                     if args.command == 'repair':
                         print('Minecraft data backup:', lifecycle.repair_backup(args.profile, prefix_override=args.prefix, engine=engine), flush=True)
                         command.append('--repair-gameinput')
+                    if getattr(args, 'rebuild_windows', False):
+                        # after the backup above; --setup-only below sets Windows up again
+                        if not launcher_engine.clear(launcher_engine.runtime_wine(engine), prefix, env, backup=False):
+                            raise RuntimeError('This profile\'s Windows environment is outside Blockintosh\'s data '
+                                               'folder, so it was left as it is.')
+                        print('Removed this profile\'s Windows files; setting them up again. Worlds, add-ons, skins '
+                              'and sign-ins were kept.', flush=True)
                     if args.metal_hud:
                         command.append('--metal-hud')
                     if args.command in ('setup', 'repair'):
@@ -1268,9 +1444,15 @@ def main():
                             fex_metalfx.configure_launch(args.profile, env, selected_backend)
                         gptk_metalfx.configure_launch(args.profile, env, selected_backend)
                         gptk_dlss.configure_launch(args.profile, env, not getattr(args, 'metalfx', False) and
-                                                   selected_backend in gptk_metalfx.BACKENDS and
+                                                   not directx11 and selected_backend in gptk_metalfx.BACKENDS and
                                                    gptk_metalfx.enabled(args.profile))
                         treatment_cache.configure_launch(args.profile, env)
+                        # A runtime update or a repair runs before Xbox credentials go into the prefix: a rebuild
+                        # (launcher_engine.prepare) would remove them.
+                        if (prefix / 'system.reg').is_file() and launcher_engine.needs_setup(launcher_engine.runtime_wine(engine), prefix):
+                            print('Updating this profile\'s Windows environment before launch…', flush=True)
+                            run_streamed(game_command(args.game_dir, prefix, engine, selected_backend) + ['--setup-only'],
+                                         env=env, check=True)
                         if not (prefix / 'system.reg').is_file():
                             print('Preparing the selected profile runtime before launch…', flush=True)
                             run_streamed(game_command(args.game_dir, prefix, engine, selected_backend) + ['--setup-only'],
@@ -1334,6 +1516,7 @@ def main():
 
 
 def cli():
+    failure.watch_output()
     try:
         import launcher_java_service as java_service
         if java_service.handles(sys.argv[1:]):
@@ -1344,9 +1527,11 @@ def cli():
         return 0
     except subprocess.CalledProcessError as error:
         print('Launch child process returned exit status ' + str(error.returncode) + '.', file=sys.stderr)
+        failure.report(error)
         return diagnostics.exit_status(error.returncode)
     except (RuntimeError, ValueError, OSError, zipfile.BadZipFile) as error:
         print(str(error), file=sys.stderr)
+        failure.report(error)
         return 1
     except KeyboardInterrupt:
         print('Operation interrupted.', file=sys.stderr)

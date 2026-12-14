@@ -37,12 +37,10 @@ APP_NAME = 'Blockintosh Intel.app'
 FEED = 'https://raw.githubusercontent.com/multision/blockintosh-releases/main/updates/appcast-intel.xml'
 UNIFIED_AUTH = ROOT / 'artifacts/unified-auth-x86_64'
 UNIFIED_AUTH_PRODUCTS = ('BlockintoshAuth', 'blockintosh-engine', 'blockintosh-core')
-INTEL_ENGINE = 'blockintosh-wine-' + launcher_metalsharp.VERSION + '-intel'
+INTEL_ENGINE = 'blockintosh-wine-' + launcher_metalsharp.INTEL_VERSION + '-intel'
 COPYRIGHT = 'Copyright © 2026 the Blockintosh contributors. Free software under the GNU AGPL v3.0 only.'
 # Windows-side inputs the backend packages, and where a published Blockintosh.app keeps them
 BORROWED = ['artifacts/gdk-runtime/xgameruntime.dll.threading',
-            *('artifacts/winrt-build/' + name + '.dll' for name in
-              ('twinapi.appcore', 'wintypes', 'windows.ui.core.textinput', 'windows.web', 'blockintosh.pickers')),
             'artifacts/arke-bridge/bomarkehk.dll']
 
 
@@ -125,6 +123,8 @@ def stage_windows_inputs(base, env):
     import gdk_cache
     if gdk_cache.problems(gdk_cache.BUILD):
         raise SystemExit('Install the GDK runtime first: scripts/gdk_cache.py install')
+    import winrt_cache
+    winrt_cache.ensure()
     for relative in BORROWED:
         target = ROOT / relative
         if target.is_file():

@@ -48,6 +48,15 @@ Wine's widl, winebuild and Windows headers, which Blockintosh Wine releases leav
 WineGDK pin changes, run `scripts/build-gdk.py` on a Mac, then `scripts/gdk_cache.py update`, and commit it. The
 pull request checks fail while the cache is stale, and packaging refuses it.
 
+The WinRT DLLs every Minecraft launch installs are in `assets/compiled-winrt` for the same reason, so a new checkout
+can start Bedrock; `build-native-app.py` installs them when they are missing, and release builds package them in place
+of the published app's. When `patches/winegdk`, `native/winrt` or
+the WineGDK pin changes, run `scripts/build-winrt.py`, then `scripts/winrt_cache.py update`, and commit it. Both build
+scripts take `--engine`, a Wine folder with `bin/widl`, `bin/winebuild` and `include/wine/windows`.
+
+Java Edition's WineMetalGL is built in the release from its pin (`scripts/build-winemetalgl-java.py`), and packaging
+refuses to go on without it: an app without it would play Java Edition on Apple's OpenGL.
+
 What signing changes:
 - The launcher, Sparkle, the bundled Python and its libraries, the unified sign-in programs (BlockintoshAuth and
   blockintosh-engine) and the file picker get the Developer ID signature, hardened runtime and a secure
@@ -78,9 +87,9 @@ is used for the Wine download when set.
 
 ## 0.7.1 beta build 85 (in preparation)
 
-Draft notes in `docs/build85-release-notes.md` / `news/launcher.json`: the iOS edition (Blockintosh Native,
-experimental), controllers in Steam copies of the Dungeons games and Legends, the Stop button, Dungeons mod
-uninstall and the new look's polish.
+The notes are in `news/launcher.json`, with a Markdown copy in `docs/build85-release-notes.md`, and cover everything
+since build 84 up to 2026-12-13. Before tagging, add what came after and set `publishedAt` to the release day: the
+website leaves out a release dated in the future, and players see that date.
 
 The iOS edition ships in the app. Packaging (`package-native-backend.py`, and test candidates in
 `build-native-app.py`) builds PearRuntime at its pinned commit with Blockintosh's modules for Mac Catalyst
@@ -152,7 +161,6 @@ lanes retain their matching signed Release/Preview game hosts. Production
 packaging also builds and includes the native DLL-injection helper.
 
 Owner-style notes: `docs/build82-release-notes.md` and `news/launcher.json`.
-Validation and remaining gameplay coverage: `docs/build82-validation.md`.
 Public release: https://github.com/multision/blockintosh-releases/releases/tag/v0.6.8-beta.82
 
 Direct signed deltas cover the published 81, 80, 79.5, 73 and 72 apps. The full
@@ -277,8 +285,7 @@ on both FEX renderers, Mac editing shortcuts, profile deletion/archive recovery,
 concurrent downloads, Store product choices and actual desktop-wallpaper snapshots.
 The wallpaper background captures only the desktop-background window, supports
 third-party renderers, and offers a plain background without Screen Recording
-permission. See [build 72 release notes](build72-release-notes.md) and
-[the readiness record](release-0.6.6-readiness.md) for verification and limits.
+permission. See [build 72 release notes](build72-release-notes.md) for verification and limits.
 The normal app identity, production Sparkle feed and existing update key are
 retained. The ZIP contains `Blockintosh.app`; publication is separate.
 Previous-version evidence below is historical.
@@ -670,8 +677,10 @@ activation argument is `minecraft://creator/?Editor=true`, or
 Normal Play clears inherited Editor activation state.
 
 Minecraft's export path activates the legacy
-`Windows.Storage.Pickers.FileSavePicker`; Classic Skins uses the separate
-WinAppSDK `Microsoft.Windows.Storage.Pickers.FileOpenPicker`. Both now route
+`Windows.Storage.Pickers.FileSavePicker`, and in current builds the WinAppSDK
+`Microsoft.Windows.Storage.Pickers.FileSavePicker` (a structure block's export
+failed with "Failed to find library" for it, issue #39); Classic Skins uses the
+WinAppSDK `Microsoft.Windows.Storage.Pickers.FileOpenPicker`. All three route
 to `blockintosh.pickers.dll`. The native helper uses `NSOpenPanel` for imports
 and `NSSavePanel` for exports. The bridge carries extension filters, suggested
 locations, commit button text, suggested save names and default extensions.
@@ -829,7 +838,7 @@ A disposable McSoda profile reproduced missing registration, passed the repair,
 and reused it on the next setup. Actual Minecraft mouse movement still requires
 an in-game retest; device enumeration alone does not establish live input.
 
-Settings → Performance → HiDPI (Retina resolution) is saved per profile,
+Settings → Display & performance → HiDPI resolution is saved per profile,
 included in profile archives and applied to Release, Preview, Editor and
 shortcuts on the next launch. It sets Wine's HKCU Mac Driver RetinaMode; the
 selected prefix's Wine session restarts when that option changes. Other profile
@@ -850,7 +859,7 @@ relaunch testing remain pending.
 
 Only the Mac driver is rebuilt; the upstream McSoda core is preserved. The
 local patch and input hashes are pinned in `sources.lock.json`. Exact prepared
-source accompanies the source archive. See [current runtime notes](gamehub-wine.md).
+source accompanies the source archive.
 
 ## Build 23: D3DMetal window resizing
 
@@ -969,7 +978,6 @@ profiles retain crossover, older steamuser-only profiles retain steamuser, and
 fresh profiles use crossover. Windows may still report steamuser as its login
 name; both the APPDATA environment and Windows known-folder API use the retained
 Minecraft data location. Legacy data recovery remains non-destructive.
-See [GameHub compatibility](gamehub-wine.md).
 
 ## 0.6.4 settings and card refresh
 

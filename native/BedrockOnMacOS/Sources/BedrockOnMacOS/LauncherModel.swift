@@ -27,6 +27,26 @@ struct CatalogueBuild: Codable, Identifiable {
     let version: String
     var id: String { version }
 }
+/// the community index's builds (catalogue --details): when it was fetched, and whether the saved copy stands in
+private struct CatalogueStatus: Decodable {
+    let builds: [CatalogueBuild]
+    let fetchedAt: Double?
+    let stale: Bool
+}
+/// After Builds installs a newer build of the edition the profile plays: ask before moving the profile to it.
+struct BuildSwitchOffer: Identifiable {
+    let profileID: String
+    let profileName: String
+    let build: InstalledBuild
+    let current: String
+    /// Latest found nothing newer: Microsoft still offers this build, which was already installed
+    let alreadyLatest: Bool
+    var id: String { profileID + ":" + build.path }
+    var message: String {
+        (alreadyLatest ? "Microsoft is still offering Minecraft \(build.version) to this account, and it was already installed. " : "")
+            + "\(profileName) still uses \(current). Worlds and settings stay with the profile."
+    }
+}
 struct DeletedBuild: Decodable {
     let path: String
     let version: String
@@ -36,6 +56,10 @@ struct DeletedBuild: Decodable {
 private struct InstalledBuildResult: Decodable {
     let type: String
     let build: InstalledBuild
+}
+private struct AlreadyLatestResult: Decodable {
+    let type: String
+    let version: String
 }
 struct VideoSettings: Codable {
     let available: Bool
@@ -224,6 +248,15 @@ final class LauncherModel: ObservableObject {
     private var discordInstalling = false
     private var discordEditor = false
     var discordPage = "Play" { didSet { updateDiscordPresence() } }
+    /// The sidebar's game (LauncherGame), for launcher activity
+    var discordGame = LauncherGame.bedrock.rawValue { didSet { if discordGame != oldValue { updateDiscordPresence() } } }
+    /// When each Dungeons or Legends game was first seen running, for Discord's elapsed time
+    private var discordDungeonsStartedAt: [String: Double] = [:]
+    /// The activity Discord shows (game and phase) and when it began: a stable start for one with no game clock
+    private var discordActivity = ""
+    private var discordActivityStartedAt = Date().timeIntervalSince1970
+    private var discordJavaChecked = false
+    private var discordJavaRefreshed = Date.distantPast
     private let preview: Bool
     @Published var workspace: String
     @Published private(set) var runtimeCompatibilityRetry = false
@@ -242,6 +275,14 @@ final class LauncherModel: ObservableObject {
     @Published var versionPickerPresented = false
     private var versionChangeContext: (profile: String, previousPath: String, edition: String)?
     private var versionChangeBuild: InstalledBuild?
+    /// Builds' own install (not a profile update): the profile to offer the new build to, and what the backend reported
+    private var buildInstallProfile: String?
+    private var buildInstallResult: InstalledBuild?
+    private var buildInstallAlreadyLatest: String?
+    @Published var buildSwitchOffer: BuildSwitchOffer?
+    @Published var catalogueFetchedAt: Date?
+    @Published var catalogueStale = false
+    private var catalogueLoaded: (edition: String, at: Date)?
     @Published var selectedPath = "" {
         didSet {
             if !preview && !directLaunch {
@@ -355,8 +396,13 @@ final class LauncherModel: ObservableObject {
     var automaticMetalFXInput: Bool {
         (engine == Self.fexEngineID && ["fex-mullion", "fex-vkd3d"].contains(graphicsBackend) && fexMetalFXScale != "off") ||
         (engine == Self.engineID && graphicsBackend == "dxmt" && mullionMetalFXScale != "off") ||
-        (engine == Self.engineID && ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) && gptkMetalFXScale != "off")
+        (gptkSelected && gptkMetalFXScale != "off")
     }
+    /// GPTK 4 or 3 on Rosetta, or GPTK 4 on FEX: they share the profile's GPTK settings (launcher_metalfx)
+    var gptkSelected: Bool {
+        engine == Self.engineID && ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) || engine == Self.fexEngineID && graphicsBackend == "fex-d3dmetal"
+    }
+    var gptk4Selected: Bool { gptkSelected && graphicsBackend != "d3dmetal-gptk3" }
     @Published private(set) var graphicsBackend = LauncherModel.compiledForIntel ? "intel-dxvk" : "d3dmetal"
     @Published private(set) var graphicsBackends: [GraphicsBackend] = []
     /// Blockintosh Intel.app is this code built for x86_64; its backend says so too (status intelBuild), which also
@@ -372,14 +418,24 @@ final class LauncherModel: ObservableObject {
     /// The runtime the selected lane runs Minecraft on, as Settings and the session details show it
     var runtimeDescription: String {
         if intelBuild { return "Blockintosh Wine Intel 7.0 · Wine 11.20 · x86_64" }
-        return engine == Self.fexEngineID ? "Blockintosh Wine 7.0 · Wine 11.22 · FEX" : "Blockintosh Wine 7.0 · Wine 11.22 · Rosetta"
+        return engine == Self.fexEngineID ? "Blockintosh Wine 9.0 · Wine 12.0-rc1 · FEX" : "Blockintosh Wine 9.0 · Wine 12.0-rc1 · Rosetta"
     }
     /// Located Minecraft Dungeons installations, by game ID (dungeons, dungeons2; GameSlots.swift)
     @Published var dungeonsInstalls: [String: DungeonsInstall] = [:]
+    /// Blockintosh's own Steam, for the games' Steam editions (GameInstallation.swift); nil until steam-status answers
+    @Published var steam: SteamStatus?
+    /// Opening or closing that Steam (opening can update its prefix to the selected runtime first)
+    @Published var steamWorking = false
     /// Whether dungeons-status has answered once, so a Dungeons page doesn't offer DOWNLOAD before it knows
     @Published var dungeonsLoaded = false
     /// The Dungeons and Legends games running now: their Play buttons turn into Stop
-    @Published private(set) var dungeonsRunning: Set<String> = []
+    @Published private(set) var dungeonsRunning: Set<String> = [] {
+        didSet {
+            // as `running` does for Bedrock: an open game's launch can't be cancelled, and a closed one says so
+            if let game = launchGame, dungeonsRunning.contains(game), !oldValue.contains(game) { launchPending = false; gameOpenedAt = Date() }
+            for game in oldValue.subtracting(dungeonsRunning) { gameDidClose(game) }
+        }
+    }
     /// Each Dungeons game's installed mods, and whether the game is running (DungeonsModsPage.swift)
     @Published var dungeonsMods: [String: [InstalledDungeonsMod]] = [:]
     @Published var dungeonsGameRunning: [String: Bool] = [:]
@@ -397,6 +453,16 @@ final class LauncherModel: ObservableObject {
         identifier == legacyEngineID ? engineID : identifier
     }
     static let fexEngineID = "metalsharp-fex"
+    /// GPTK 4 and the FEX runtime need macOS 27 (release.json; launcher_requirements.py refuses them before it too).
+    /// BOM_MACOS_MAJOR stands in for the Mac's version in development builds, to check the page an older one shows.
+    static let runsMacOS27: Bool = {
+        let version = LauncherRelease.isPackaged ? nil : ProcessInfo.processInfo.environment["BOM_MACOS_MAJOR"].flatMap(Int.init)
+        return (version ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion) >= 27
+    }()
+    /// The runtime a new player starts on: FEX from macOS 28, Rosetta before it (scripts/launcher_defaults.py).
+    static var defaultEngine: String {
+        !compiledForIntel && ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 28 ? fexEngineID : engineID
+    }
     var supportedRuntime: Bool { engine == Self.engineID || engine == Self.fexEngineID }
     @Published var metalHUD: Bool { didSet { if !preview { UserDefaults.standard.set(metalHUD, forKey: "metalHUD") } } }
     // Wine debug channels for the next launch. Every launch already writes a
@@ -405,6 +471,10 @@ final class LauncherModel: ObservableObject {
     @Published var verboseLogging: Bool { didSet { if !preview { UserDefaults.standard.set(verboseLogging, forKey: "verboseLogging") } } }
     @Published var latencyTrace: Bool { didSet { if !preview { UserDefaults.standard.set(latencyTrace, forKey: "latencyTrace") } } }
     @Published var tripleBuffering: Bool { didSet { if !preview { UserDefaults.standard.set(tripleBuffering, forKey: "tripleBuffering") } } }
+    /// Caps a game at 30 FPS while the player is tabbed out (libBlockintoshMetal and BlockintoshFramePacing.mm)
+    @Published var backgroundFrameCap: Bool { didSet { if !preview { UserDefaults.standard.set(backgroundFrameCap, forKey: "backgroundFrameCap") } } }
+    /// The background cap's frames a second, 15 to 60
+    @Published var backgroundFPS: Int { didSet { if !preview { UserDefaults.standard.set(backgroundFPS, forKey: "backgroundFPS") } } }
     @Published var advancedFreezeDiagnostics: Bool { didSet { if !preview { UserDefaults.standard.set(advancedFreezeDiagnostics, forKey: "advancedFreezeDiagnostics") } } }
     @Published var diagnosticTestID = "Luki-A"
     @Published var diagnosticRenderDistance = "8"
@@ -414,8 +484,14 @@ final class LauncherModel: ObservableObject {
             if running && !oldValue { discordGameStartedAt = discordGameStartedAt ?? Date().timeIntervalSince1970 }
             if !running && oldValue { discordGameStartedAt = nil }
             if running != oldValue { LauncherQuitHotKey.shared.setActive(running) { [weak self] in self?.quitGame() } }
+            // The game is open, so its launch is no longer one to cancel. The launch process outlives the game (it
+            // releases the RAM disk): Play shows CLOSING until it ends (LauncherSession.swift), not Cancel.
+            if running && !oldValue { launchPending = false; gameOpenedAt = Date() }
+            if !running && oldValue { gameDidClose(nil) }
         }
     }
+    /// When the running game was first seen, so a quit can be told from a blip in the status poll
+    var gameOpenedAt: Date?
 
     /// Cmd+Opt+Q while Minecraft runs: stop this profile's Wine session at once, the game and any zombie with it
     func quitGame() {
@@ -423,7 +499,7 @@ final class LauncherModel: ObservableObject {
         appendLog("Quitting Minecraft (Cmd+Opt+Q)…\n")
         Task {
             do { _ = try await backendOutput(["stop-game"]) } catch { self.error = "Could not quit Minecraft: \(error.localizedDescription)" }
-            await refresh()
+            await refreshAfterStop()
         }
     }
     /// The Stop button on a Dungeons or Legends page: every Wine process of the game's prefixes, as its Cmd+Opt+Q
@@ -434,6 +510,52 @@ final class LauncherModel: ObservableObject {
             do { _ = try await backendOutput(["dungeons-stop", "--game", game.rawValue]) }
             catch { self.error = "Could not stop " + game.accessibilityName + ": " + error.localizedDescription }
             dungeonsRunning.remove(game.rawValue)
+            await refreshAfterStop()
+        }
+    }
+    /// The red Cancel on Play while the player waits on a launch. Checks still under way are dropped. Once the launch
+    /// process runs it's interrupted, and what it started is stopped as Stop would (stop-game or dungeons-stop, which
+    /// end the Wine session of the game's prefixes, and the launch then finishes as a quit), again until everything
+    /// the launch started has exited: a step that was still preparing doesn't start the game afterwards.
+    func cancelLaunch() {
+        guard launchPending, busy, !running, !cancellingLaunch else { return }
+        let game = launchGame
+        if let game, dungeonsRunning.contains(game) { return }
+        launchAttempt += 1
+        launchPending = false
+        guard let task = process, task.isRunning else {
+            busy = false; launchGame = nil
+            status = "Launch cancelled"
+            appendLog("Launch cancelled.\n")
+            return
+        }
+        cancellingLaunch = true; cancelledLaunch = task
+        status = "Cancelling the launch…"
+        appendLog("Cancelling the launch…\n")
+        let stop = game.map { ["dungeons-stop", "--game", $0] } ?? ["stop-game"]
+        Task {
+            var tree = await Task.detached { LaunchProcessTree.tree([task.processIdentifier]) }.value
+            task.interrupt()
+            let started = Date()
+            while !tree.isEmpty {
+                _ = try? await backendOutput(stop)
+                try? await Task.sleep(for: .seconds(1))
+                let known = tree
+                tree = await Task.detached { LaunchProcessTree.tree(known) }.value
+                let waited = Date().timeIntervalSince(started)
+                if waited > 10, task.isRunning { task.terminate() }
+                if waited > 45 {
+                    for pid in tree { kill(pid, SIGKILL) }
+                    appendLog("The launch didn't stop by itself; it was ended.\n")
+                    break
+                }
+            }
+            cancelledLaunch = nil; cancellingLaunch = false; launchGame = nil
+            busy = false
+            status = "Launch cancelled"
+            appendLog("Launch cancelled.\n")
+            if game != nil { await refreshDungeons() }
+            await refresh()
         }
     }
     @Published private(set) var gameSession: GameSessionStatus?
@@ -463,7 +585,14 @@ final class LauncherModel: ObservableObject {
         let detail = currentRichActivity?.detail ?? gameSession?.detail
         return detail.map { elapsed + " · " + $0.uppercased() } ?? elapsed
     }
-    @Published var busy = false
+    @Published var busy = false {
+        // advice belongs to the operation whose output it was read from
+        didSet { if busy && !oldValue { seenAdvice = nil } }
+    }
+    /// Read from the running operation's output (appendLog), for the alert its failure raises
+    private var seenAdvice: FailureAdvice?
+    /// What the player can do about `error`, when the backend's output said (FailureAdvice.swift)
+    @Published private(set) var errorAdvice: FailureAdvice?
     @Published private(set) var buildDownload: BuildDownloadProgress?
     @Published private(set) var gptk3Download: BuildDownloadProgress?
     /// A Minecraft Dungeons download from the Microsoft Store (GameSlots.swift): the game, and its progress
@@ -473,19 +602,45 @@ final class LauncherModel: ObservableObject {
     var gptk3Installed: Bool { graphicsBackends.contains { $0.id == "d3dmetal-gptk3" && $0.available } }
     @Published var loadingCatalogue = false
     @Published var status = "Checking installation…"
-    @Published var error: String?
+    @Published var error: String? {
+        didSet {
+            guard let error else { errorAdvice = nil; return }
+            errorAdvice = FailureAdvice.recognise(error) ?? FailureAdvice.remembered(for: error) ?? seenAdvice
+            seenAdvice = nil
+        }
+    }
     @Published var arkeSettingsNotice: ArkeSettingsPresentation?
     @Published var arkeSettingsMessage: String?
     @Published var arkeSettingsWarningPresented = false
     private var pendingArkeSettingsChange: (context: String, arguments: [String], label: String)?
     private var pendingArkeLaunch: (context: String, arguments: [String], label: String)?
     private var arkeLaunchContext: String { selectedProfileID + "|" + engine + "|" + selectedPath }
-    @Published var log = ""
+    /// Activity's output. It publishes on its own (only Activity watches it), so a chatty launch doesn't redraw
+    /// every page several times a second (LauncherActivityLog.swift).
+    let activity = LauncherActivityLog()
+    var log: String {
+        get { activity.text }
+        set { activity.replace(newValue) }
+    }
     @Published var vsync = true
     @Published var fps = 0
     @Published var videoAvailable = false
     private var process: Process?
     private var outputPipe: Pipe?
+    /// A game launch the player is waiting on (Play pressed, the game not open yet): Play becomes a red Cancel.
+    /// launchGame is the Dungeons game launching (nil for Bedrock); launchAttempt changes when one is cancelled, so the
+    /// checks still under way drop their result.
+    @Published private(set) var launchPending = false
+    @Published private(set) var launchGame: String?
+    @Published private(set) var cancellingLaunch = false
+    /// The running operation is a game's launch (play or dungeons-play), which lasts until the game has closed
+    @Published private(set) var playOperation = false
+    private var launchAttempt = 0
+    /// The launch process a Cancel interrupted: its exit is the cancel, not a failure
+    private var cancelledLaunch: Process?
+    /// Cancel for a game's Play button: Bedrock's (nil) or a Dungeons game's
+    func canCancelLaunch(_ game: String?) -> Bool { launchPending && busy && !running && launchGame == game && !cancellingLaunch }
+    func cancellingLaunch(_ game: String?) -> Bool { cancellingLaunch && launchGame == game }
     private var polling: Task<Void, Never>?
     var canOperate: Bool { !busy && !running && arkeSettingsNotice == nil && !arkeSettingsWarningPresented }
     var selectedBuild: InstalledBuild? { installed.first { $0.path == selectedPath } }
@@ -510,22 +665,28 @@ final class LauncherModel: ObservableObject {
         directLaunch = direct != nil
         onboardingPresented = !preview && direct == nil && !UserDefaults.standard.bool(forKey: "onboardingCompleted.v1")
         selectedProfileID = direct?["profile"] as? String ?? UserDefaults.standard.string(forKey: "profile") ?? "default"
-        let requestedEngine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.engineID)
+        // A new player: nothing saved yet (every run saves the runtime). They start on this Mac's automatic defaults
+        // (scripts/launcher_defaults.py): the runtime for its macOS, and the Metal HUD off.
+        let newPlayer = direct == nil && UserDefaults.standard.object(forKey: "engine") == nil
+        let requestedEngine = Self.canonicalEngine(direct?["engine"] as? String ?? UserDefaults.standard.string(forKey: "engine") ?? Self.defaultEngine)
         // Retain either supported runtime while recovering stale legacy preferences. Intel Macs have no FEX:
-        // Blockintosh Intel runs the x86_64 engine alone.
+        // Blockintosh Intel runs the x86_64 engine alone. So does a Mac before macOS 27, whatever was saved there.
         engine = (direct == nil && ![Self.engineID, Self.fexEngineID].contains(requestedEngine)) ||
-            (Self.compiledForIntel && requestedEngine == Self.fexEngineID) ? Self.engineID : requestedEngine
+            ((Self.compiledForIntel || !Self.runsMacOS27) && requestedEngine == Self.fexEngineID) ? Self.engineID : requestedEngine
         unifiedSignInEnabled = UserDefaults.standard.object(forKey: "unifiedSignInEnabled.v1") as? Bool ?? LauncherRelease.hasUnifiedAuthEngine
-        metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? true
+        metalHUD = direct?["metalHUD"] as? Bool ?? UserDefaults.standard.object(forKey: "metalHUD") as? Bool ?? false
         verboseLogging = UserDefaults.standard.bool(forKey: "verboseLogging")
         latencyTrace = UserDefaults.standard.bool(forKey: "latencyTrace")
         tripleBuffering = UserDefaults.standard.bool(forKey: "tripleBuffering")
+        backgroundFrameCap = UserDefaults.standard.object(forKey: "backgroundFrameCap") as? Bool ?? true
+        backgroundFPS = min(max(UserDefaults.standard.object(forKey: "backgroundFPS") as? Int ?? 30, 15), 60)
         advancedFreezeDiagnostics = UserDefaults.standard.bool(forKey: "advancedFreezeDiagnostics")
         if engine == Self.fexEngineID { graphicsBackend = "fex-vkd3d" }
         let legacyBuild = UserDefaults.standard.string(forKey: "selectedBuildPath") ?? ""
         selectedPath = direct?["gamePath"] as? String ?? LauncherPreferences.buildPath(for: selectedProfileID, fallback: legacyBuild)
         guard !preview else { return }
         if direct == nil { LauncherPreferences.saveBuildPath(selectedPath, for: selectedProfileID) }
+        if newPlayer { UserDefaults.standard.set(false, forKey: "metalHUD") }
         if direct == nil && UserDefaults.standard.string(forKey: "engine") != engine {
             UserDefaults.standard.set(engine, forKey: "engine")
         }
@@ -539,7 +700,7 @@ final class LauncherModel: ObservableObject {
                     await self?.refreshFriends()
                 }
                 self?.updateDiscordPresence()
-                try? await Task.sleep(for: .seconds(5))
+                await self?.waitForNextPoll()
             }
         }
     }
@@ -601,6 +762,12 @@ final class LauncherModel: ObservableObject {
         }
         // values that stay out of the arguments, such as a Nexus Mods download link's key (dungeons-mods-nxm)
         env.merge(extra) { _, new in new }
+        // Every game launched from here inherits the background frame cap (0 turns it off)
+        let cap = backgroundFrameCap ? String(backgroundFPS) : "0"
+        env["BOM_METAL_BACKGROUND_FPS"] = cap
+        env["BOM_BACKGROUND_FPS"] = cap
+        // and Battery saver, the step-down when the Mac is hot, and full screen at launch
+        env.merge(LauncherPowerSettings.shared.environment) { _, new in new }
         task.environment = env
         return task
     }
@@ -621,6 +788,7 @@ final class LauncherModel: ObservableObject {
             let errorData = errors.fileHandleForReading.readDataToEndOfFile()
             task.waitUntilExit()
             guard task.terminationStatus == 0 else {
+                FailureAdvice.remember(OperationFailure.last(in: data))   // the alert's advice for this error
                 throw NSError(domain: "Backend", code: Int(task.terminationStatus), userInfo: [NSLocalizedDescriptionKey: String(decoding: errorData, as: UTF8.self)])
             }
             return data
@@ -794,15 +962,80 @@ final class LauncherModel: ObservableObject {
 
     func updateDiscordPresence() {
         guard !preview else { return }
-        let phase = running ? (inWorld ? "world" : "game") : discordLaunching ? "launching" : discordInstalling ? "installing" : "launcher"
-        var snapshot: [String: Any] = ["phase": phase, "page": discordPage, "editor": discordEditor,
-                                      "edition": selectedBuild?.edition ?? "release", "version": selectedBuild?.version ?? "",
-                                      "launcherStartedAt": launcherStartedAt]
-        if let started = discordGameStartedAt { snapshot["gameStartedAt"] = started }
-        if inWorld {
-            snapshot["label"] = gameSession?.label == "Singleplayer" ? "Singleplayer" : currentRichActivity?.label ?? gameSession?.label
-            snapshot["detail"] = currentRichActivity?.detail ?? gameSession?.detail
-            snapshot["startedAt"] = gameSession?.inGame == true ? gameSession?.startedAt : remoteGameStarted?.timeIntervalSince1970
+        let now = Date().timeIntervalSince1970
+        for game in dungeonsRunning where discordDungeonsStartedAt[game] == nil { discordDungeonsStartedAt[game] = now }
+        discordDungeonsStartedAt = discordDungeonsStartedAt.filter { dungeonsRunning.contains($0.key) }
+        let java = JavaEditionModel.shared
+        // Java Edition's status refreshes while its pages or its Play are open. A game started before this launcher
+        // opened is found once at start, then followed here until it stops.
+        if (java.status == nil && !discordJavaChecked || java.running && java.operation == nil)
+            && Date().timeIntervalSince(discordJavaRefreshed) >= 10 {
+            discordJavaChecked = true; discordJavaRefreshed = Date()
+            java.attach(self)
+            Task { await java.refresh() }
+        }
+        let javaInstance = java.status?.running.flatMap { running in java.instances.first { $0.id == running.instance } }
+
+        // The title Discord shows: a running game (the latest started, when several run), else one starting, else
+        // one installing, else the launcher
+        var running: [(game: String, started: Double)] = []
+        if self.running { running.append(("bedrock", discordGameStartedAt ?? now)) }
+        if let javaRunning = java.status?.running { running.append(("java", javaRunning.started.map(Double.init) ?? now)) }
+        for (game, started) in discordDungeonsStartedAt { running.append((game, started)) }
+        let current = running.max { $0.started < $1.started }
+        let game: String, phase: String
+        if let current {
+            game = current.game
+            phase = game == "bedrock" && inWorld ? "world" : "game"
+        } else if discordLaunching {
+            game = "bedrock"; phase = "launching"
+        } else if java.operation == "Starting" {
+            game = "java"; phase = "launching"
+        } else if launchPending, let launching = launchGame {
+            game = launching; phase = "launching"
+        } else if discordInstalling {
+            game = "bedrock"; phase = "installing"
+        } else if java.operation == "Installing" {
+            game = "java"; phase = "installing"
+        } else if dungeonsDownload != nil, let downloading = dungeonsDownloadGame {
+            game = downloading; phase = "installing"
+        } else {
+            game = discordGame; phase = "launcher"
+        }
+        let key = phase == "launcher" ? "launcher" : game + ":" + (phase == "world" ? "game" : phase)
+        if key != discordActivity { discordActivity = key; discordActivityStartedAt = now }
+
+        var snapshot: [String: Any] = ["phase": phase, "page": discordPage, "launcherStartedAt": launcherStartedAt]
+        if phase == "launcher" {
+            snapshot["browsing"] = discordGame
+        } else {
+            snapshot["game"] = game
+            snapshot["gameStartedAt"] = current?.started ?? (game == "bedrock" ? discordGameStartedAt : nil) ?? discordActivityStartedAt
+        }
+        switch phase == "launcher" ? "" : game {
+        case "":
+            break
+        case "bedrock":
+            snapshot["editor"] = discordEditor
+            // a download is of the edition chosen under Install a build, not the selected build's
+            snapshot["edition"] = phase == "installing" ? edition : selectedBuild?.edition ?? "release"
+            snapshot["version"] = phase == "installing" ? "" : selectedBuild?.version ?? ""
+            if inWorld {
+                snapshot["label"] = gameSession?.label == "Singleplayer" ? "Singleplayer" : currentRichActivity?.label ?? gameSession?.label
+                snapshot["detail"] = currentRichActivity?.detail ?? gameSession?.detail
+                snapshot["startedAt"] = gameSession?.inGame == true ? gameSession?.startedAt : remoteGameStarted?.timeIntervalSince1970
+            }
+        case "java":
+            if let instance = javaInstance ?? java.selectedInstance {
+                snapshot["version"] = instance.game
+                snapshot["loader"] = instance.loader
+                snapshot["loaderVersion"] = instance.loaderVersion ?? ""
+                snapshot["installation"] = instance.name
+                if let modpack = instance.modpack { snapshot["modpack"] = modpack.title }
+            }
+        default:
+            let mods = (dungeonsMods[game] ?? []) + (dungeonsGameFolderMods[game] ?? [])
+            snapshot["mods"] = mods.filter { $0.problem == nil }.count
         }
         discordPresence.update(snapshot) { try command(["discord-presence"]) }
     }
@@ -915,10 +1148,22 @@ final class LauncherModel: ObservableObject {
         Task {
             defer { loadingCatalogue = false }
             do {
-                let builds = try await request(["catalogue", "--edition", channel], as: [CatalogueBuild].self)
-                if channel == edition { catalogue = builds }
+                let result = try await request(["catalogue", "--edition", channel, "--details"], as: CatalogueStatus.self)
+                if channel == edition {
+                    catalogue = result.builds
+                    catalogueFetchedAt = result.fetchedAt.map { Date(timeIntervalSince1970: $0) }
+                    catalogueStale = result.stale
+                    catalogueLoaded = (channel, Date())
+                }
             } catch { self.error = error.localizedDescription }
         }
+    }
+
+    /// The Builds page and app activation: a new release reaches the community index hours after it ships, so a list
+    /// loaded at launch goes out of date while the launcher stays open.
+    func refreshCatalogueIfOld() {
+        if catalogue.isEmpty || catalogueLoaded?.edition != edition
+            || Date().timeIntervalSince(catalogueLoaded?.at ?? .distantPast) >= 600 { refreshCatalogue() }
     }
 
     func versions(for edition: String) async throws -> [CatalogueBuild] {
@@ -927,6 +1172,10 @@ final class LauncherModel: ObservableObject {
 
     func run(_ arguments: [String], label: String, environment: [String: String] = [:]) {
         guard !busy else { return }
+        launchPending = ["play", "dungeons-play"].contains(arguments.first ?? "")
+        launchGame = arguments.first == "dungeons-play"
+            ? arguments.firstIndex(of: "--game").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } : nil
+        let attempt = launchAttempt
         guard ["play", "setup", "repair", "download"].contains(arguments.first ?? "") else {
             runOperation(arguments, label: label, environment: environment)
             return
@@ -937,11 +1186,13 @@ final class LauncherModel: ObservableObject {
                 let backendIndex = arguments.firstIndex(of: "--graphics-backend")
                 let backend = backendIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? graphicsBackend
                 let check = try await request(["runtime-check", "--graphics-backend", backend], as: RuntimeCheck.self)
+                guard attempt == launchAttempt else { return }   // cancelled
                 guard check.ready else { throw NSError(domain: "Runtime", code: 1, userInfo: [NSLocalizedDescriptionKey: "Runtime requirements are not ready."]) }
                 busy = false
                 runOperation(arguments, label: label)
             } catch {
-                busy = false; status = "Runtime requirements not met"
+                guard attempt == launchAttempt else { return }
+                busy = false; launchPending = false; status = "Runtime requirements not met"
                 versionChangeContext = nil; versionChangeBuild = nil
                 self.error = error.localizedDescription
                 appendLog(error.localizedDescription + "\n")
@@ -959,6 +1210,7 @@ final class LauncherModel: ObservableObject {
             task.standardError = pipe
             busy = true
             status = label
+            playOperation = ["play", "dungeons-play"].contains(arguments.first ?? "")
             if arguments.first == "play" {
                 discordLaunching = true
                 discordEditor = arguments.contains("--editor")
@@ -991,9 +1243,11 @@ final class LauncherModel: ObservableObject {
                 return
             }
             let activityOutput = LauncherLogBuffer()
+            let failures = OperationFailureCapture()
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
                 guard !data.isEmpty else { handle.readabilityHandler = nil; return }
+                failures.append(data)
                 guard activityOutput.append(data) else { return }
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(100))
@@ -1004,13 +1258,21 @@ final class LauncherModel: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     self.process = nil
-                    self.busy = false
+                    self.launchPending = false
+                    self.playOperation = false
                     self.discordLaunching = false
                     self.discordInstalling = false
                     self.discordEditor = false
                     if !self.running { self.discordGameStartedAt = nil }
+                    // a cancelled launch: the Cancel finishes up (what the launch left running) and says so
+                    if self.cancelledLaunch === completed { self.updateDiscordPresence(); return }
+                    self.busy = false
                     self.status = completed.terminationStatus == 0 ? "Completed" : "Operation failed (exit \(completed.terminationStatus))"
-                    if completed.terminationStatus != 0 { self.error = "The operation failed (exit \(completed.terminationStatus)). See Activity for details." }
+                    if completed.terminationStatus != 0 {
+                        // why, in the backend's words (its failure line), once the reader has the last of the output
+                        try? await Task.sleep(for: .milliseconds(200))
+                        self.error = failures.message(status: completed.terminationStatus)
+                    }
                     await self.refresh()
                     self.updateDiscordPresence()
                 }
@@ -1018,7 +1280,7 @@ final class LauncherModel: ObservableObject {
             process = task
             try task.run()
         } catch {
-            busy = false
+            busy = false; launchPending = false; playOperation = false
             versionChangeContext = nil; versionChangeBuild = nil
             buildDownload = nil
             gptk3Download = nil
@@ -1107,6 +1369,7 @@ final class LauncherModel: ObservableObject {
     }
 
     private func readBuildDownload(_ task: Process, pipe: Pipe) {
+        let failures = OperationFailureCapture()
         Task {
             // Read off the main actor, delivering records in order. EOF is drained
             // before resetting state so late progress cannot revive a finished UI.
@@ -1114,6 +1377,7 @@ final class LauncherModel: ObservableObject {
                 var output = BuildDownloadOutput()
                 while true {
                     let data = pipe.fileHandleForReading.availableData
+                    failures.append(data)
                     let records = output.append(data, final: data.isEmpty)
                     for (event, text) in records {
                         await self.receiveBuildDownload(event, text: text)
@@ -1133,9 +1397,15 @@ final class LauncherModel: ObservableObject {
             status = succeeded ? "Completed" : failureStatus
             if !succeeded {
                 appendLog(failureStatus + ". See the output above for details.\n")
-                error = runtimeFailed
-                    ? "Minecraft was downloaded, but runtime preparation failed. Retry installation or use Prepare runtime in Settings. See Activity for details."
-                    : "The installation failed. See Activity for details."
+                // the backend's own reason, when it gave one
+                if let failure = failures.reported() {
+                    FailureAdvice.remember(failure)
+                    error = failure.message
+                } else {
+                    error = runtimeFailed
+                        ? "Minecraft was downloaded, but runtime preparation failed. Retry installation or use Prepare runtime in Settings. See Activity for details."
+                        : "The installation failed. See Activity for details."
+                }
             }
             // Commit the backend's verified result before status polling can
             // choose a fallback build or the user starts another operation.
@@ -1156,8 +1426,32 @@ final class LauncherModel: ObservableObject {
                 status = "Minecraft \(changedBuild.version) ready for \(selectedProfileName)"
             }
             if !succeeded { status = failureStatus }
+            if succeeded { offerInstalledBuild(profileUpdate: changingContext != nil) }
+            buildInstallProfile = nil; buildInstallResult = nil; buildInstallAlreadyLatest = nil
             updateDiscordPresence()
         }
+    }
+
+    /// Builds installs beside what the profile uses. When the new build is newer than the profile's build of the
+    /// same edition, ask whether to use it: Realms and multiplayer refuse the older one after a release.
+    /// A profile update selects its build itself; it only needs telling when Latest found nothing newer.
+    private func offerInstalledBuild(profileUpdate: Bool) {
+        let already = buildInstallAlreadyLatest
+        if !profileUpdate, let profile = buildInstallProfile, profile == selectedProfileID, let build = buildInstallResult,
+           let current = selectedBuild, current.edition == build.edition, current.path != build.path,
+           build.version.compare(current.version, options: .numeric) == .orderedDescending,
+           installed.contains(where: { $0.path == build.path }) {
+            buildSwitchOffer = BuildSwitchOffer(profileID: profile, profileName: selectedProfileName, build: build,
+                                                current: current.version, alreadyLatest: already != nil)
+        } else if let already {
+            error = "Microsoft is still offering Minecraft \(already) to this account, and it is already installed. "
+                + "A new release can take a few hours to reach every account. Try Latest from Microsoft Store again later."
+        }
+    }
+    func acceptBuildSwitch(_ offer: BuildSwitchOffer) {
+        buildSwitchOffer = nil
+        guard selectedProfileID == offer.profileID, let build = installed.first(where: { $0.path == offer.build.path }) else { return }
+        changeVersion(to: build)
     }
 
     private func receiveBuildDownload(_ event: BuildDownloadProgress?, text: String) {
@@ -1173,6 +1467,9 @@ final class LauncherModel: ObservableObject {
             }
         } else if let result = try? JSONDecoder().decode(InstalledBuildResult.self, from: Data(text.utf8)), result.type == "installed-build" {
             if versionChangeContext != nil { versionChangeBuild = result.build }
+            buildInstallResult = result.build
+        } else if let result = try? JSONDecoder().decode(AlreadyLatestResult.self, from: Data(text.utf8)), result.type == "already-latest" {
+            buildInstallAlreadyLatest = result.version
         } else {
             appendLog(text)
         }
@@ -1181,8 +1478,8 @@ final class LauncherModel: ObservableObject {
     func appendLog(_ text: String) {
         // Xbox achievement unlocks become a card over the game, not log noise.
         let text = AchievementToaster.shared.consume(text)
-        log += text
-        if log.count > 120_000 { log = String(log.suffix(100_000)) }
+        if let advice = FailureAdvice.recognise(text) { seenAdvice = advice }
+        activity.append(text)
         if text.contains("Licensed main image staged on verified RAM disk") { status = "Minecraft is running"; running = true }
     }
 
@@ -1266,6 +1563,13 @@ final class LauncherModel: ObservableObject {
     func play() { launchMinecraft(editor: false) }
     func openEditor() { launchMinecraft(editor: true) }
 
+    /// A Quick launch shortcut's renderer, unless this Mac's macOS is too old for it: one made with FEX or GPTK 4 then
+    /// plays with the profile's Rosetta renderer.
+    private var shortcutBackend: String? {
+        guard let backend = directConfiguration?["graphicsBackend"] as? String else { return nil }
+        return Self.runsMacOS27 || backend != "d3dmetal" && !backend.hasPrefix("fex-") ? backend : nil
+    }
+
     private func launchMinecraft(editor: Bool) {
         guard canOperate, selectedProfile != nil, !selectedPath.isEmpty else { return }
         // An iOS edition build runs natively: none of the Windows launch checks or settings apply (IOSEdition.swift).
@@ -1276,8 +1580,10 @@ final class LauncherModel: ObservableObject {
         let profile = selectedProfileID, game = selectedPath, runtime = engine
         let metalFX = MetalFXLaunchOptions.current
         let backend = runtime == Self.fexEngineID || intelBuild ? graphicsBackend : metalFX.gptk3
-            ? "d3dmetal-gptk3" : (directConfiguration?["graphicsBackend"] as? String ?? graphicsBackend)
+            ? "d3dmetal-gptk3" : (shortcutBackend ?? graphicsBackend)
         busy = true; status = "Checking Microsoft Store sign-in…"
+        launchPending = true; launchGame = nil
+        let attempt = launchAttempt
         Task {
             do {
                 if metalFX.enabled {
@@ -1289,10 +1595,12 @@ final class LauncherModel: ObservableObject {
                     }
                 }
                 let check = try await request(["launch-check", "--game-dir", game, "--graphics-backend", backend], as: LaunchCheck.self)
+                guard attempt == launchAttempt else { return }   // cancelled
                 busy = false
-                guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
+                guard profile == selectedProfileID, game == selectedPath, runtime == engine else { launchPending = false; return }
                 store = check.store
                 if !check.ready {
+                    launchPending = false
                     status = "Microsoft Store sign-in required"
                     storeLaunchPrompt = StoreLaunchPrompt(profileID: profile, scope: check.storeScope, accountName: check.accountName)
                     return
@@ -1310,12 +1618,14 @@ final class LauncherModel: ObservableObject {
                 if tripleBuffering { args.append("--triple-buffering") }
                 busy = true; status = "Preparing launch settings…"
                 let arke = try await request(["arke-prepare", "--game-dir", game, "--graphics-backend", backend], as: ArkePreparation.self)
+                guard attempt == launchAttempt else { return }
                 busy = false
-                guard profile == selectedProfileID, game == selectedPath, runtime == engine else { return }
+                guard profile == selectedProfileID, game == selectedPath, runtime == engine else { launchPending = false; return }
                 // Arke's settings were just saved: reload them, so Settings shows what this launch uses
                 if !arke.changes.isEmpty { await refresh() }
                 let label = editor ? "Starting The Editor" : "Starting Minecraft"
                 if let notice = arke.notice {
+                    launchPending = false
                     pendingArkeLaunch = (arkeLaunchContext, args, label)
                     arkeSettingsMessage = nil
                     arkeSettingsNotice = ArkeSettingsPresentation(notice: notice, profileName: selectedProfileName,
@@ -1325,7 +1635,8 @@ final class LauncherModel: ObservableObject {
                 }
                 run(args, label: label)
             } catch {
-                busy = false
+                guard attempt == launchAttempt else { return }
+                busy = false; launchPending = false
                 status = "Could not prepare Minecraft"
                 self.error = error.localizedDescription
             }
@@ -1370,6 +1681,7 @@ final class LauncherModel: ObservableObject {
     /// never replaces one a profile uses
     func install() {
         guard canOperate else { return }
+        buildInstallProfile = selectedProfileID; buildInstallResult = nil; buildInstallAlreadyLatest = nil
         run(downloadArguments(edition: edition, version: downloadVersion) + ["--side-by-side"],
             label: downloadVersion == "latest" ? "Installing the latest Minecraft" : "Installing Minecraft " + downloadVersion)
     }
@@ -1435,7 +1747,7 @@ final class LauncherModel: ObservableObject {
     func switchRuntime(_ requested: String) {
         let identifier = Self.canonicalEngine(requested)
         guard canOperate, [Self.engineID, Self.fexEngineID].contains(identifier), engine != identifier,
-              !(intelBuild && identifier == Self.fexEngineID) else { return }
+              !((intelBuild || !Self.runsMacOS27) && identifier == Self.fexEngineID) else { return }
         engine = identifier
         if identifier == Self.fexEngineID { graphicsBackend = "fex-vkd3d" }
         gameSession = nil; richGameActivity = nil; remoteGameStarted = nil; richActivityUpdated = .distantPast; localWorldEnded = .distantPast
@@ -1444,13 +1756,14 @@ final class LauncherModel: ObservableObject {
         Task { await refresh() }
     }
     func selectGraphicsBackend(_ identifier: String) {
-        guard canOperate, supportedRuntime, graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
+        guard canOperate, supportedRuntime, identifier != "d3dmetal" || Self.runsMacOS27,
+              graphicsBackends.contains(where: { $0.id == identifier && $0.available }) else { return }
         graphicsBackend = identifier
         run(["graphics-backend", "--backend", identifier], label: "Saving graphics backend")
     }
     func installMetalSharp() {
         guard canOperate else { return }
-        run(["install-metalsharp"], label: "Installing Blockintosh Wine 7.0")
+        run(["install-metalsharp"], label: "Installing Blockintosh Wine 9.0")
     }
     func installGPTK3() {
         guard canOperate, supportedRuntime else { return }
@@ -1555,22 +1868,22 @@ final class LauncherModel: ObservableObject {
         changeArkeSetting(["fex-feature-setting", "--feature", "dlss", "--enabled", enabled ? "on" : "off", "--lane", "mullion"], label: "Saving Mullion DLSS via MetalFX")
     }
     func setGPTKMetalFXScale(_ scale: String) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
+        guard canOperate, gptkSelected,
               ["off", "1.5", "1.75", "2"].contains(scale) else { return }
         changeArkeSetting(["gptk-metalfx-setting", "--scale", scale], label: "Saving GPTK MetalFX scale")
     }
     func setGPTKMetalFXSharpness(_ sharpness: String) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend),
+        guard canOperate, gptkSelected,
               ["auto", "0", "10", "15", "25"].contains(sharpness) else { return }
         changeArkeSetting(["gptk-metalfx-setting", "--sharpness", sharpness], label: "Saving GPTK MetalFX sharpening")
     }
     func setGPTKRayTracing(_ enabled: Bool) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
+        guard canOperate, gptkSelected else { return }
         changeArkeSetting(["gptk-rtx-setting", "--backend", graphicsBackend, "--enabled", enabled ? "on" : "off"],
-            label: "Saving " + (graphicsBackend == "d3dmetal" ? "GPTK 4" : "GPTK 3") + " ray tracing")
+            label: "Saving " + (gptk4Selected ? "GPTK 4" : "GPTK 3") + " ray tracing")
     }
     func setGPTKDLSS(_ enabled: Bool) {
-        guard canOperate, engine == Self.engineID, ["d3dmetal", "d3dmetal-gptk3"].contains(graphicsBackend) else { return }
+        guard canOperate, gptkSelected else { return }
         changeArkeSetting(["gptk-dlss-setting", "--enabled", enabled ? "on" : "off"], label: "Saving GPTK DLSS via MetalFX")
     }
     func setTreatmentCacheWorkaround(_ enabled: Bool) {
@@ -1773,10 +2086,13 @@ final class LauncherModel: ObservableObject {
         }
         if !LauncherRelease.isPackaged { UserDefaults.standard.set(sourceFolder, forKey: "workspace") }
         selectedProfileID = "default"
-        engine = Self.engineID
-        metalHUD = true
+        engine = Self.defaultEngine
+        metalHUD = false
         verboseLogging = false
         latencyTrace = false
+        backgroundFrameCap = true
+        backgroundFPS = 30
+        LauncherPowerSettings.shared.reset()
         tripleBuffering = false
         advancedFreezeDiagnostics = false
         downloadProduct = "standard"
@@ -1879,4 +2195,37 @@ final class LauncherModel: ObservableObject {
     }
     func reveal(_ path: String) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
     func copyLog() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(log, forType: .string) }
+}
+
+/// The processes a launch started, found by parent: a cancelled launch waits for all of them to exit.
+enum LaunchProcessTree {
+    /// these processes, those still running, and every process they started (and those started)
+    nonisolated static func tree(_ roots: Set<pid_t>) -> Set<pid_t> {
+        let parents = parents()
+        var tree = roots.filter { parents[$0] != nil }
+        var grew = true
+        while grew {
+            grew = false
+            for (pid, parent) in parents where tree.contains(parent) && !tree.contains(pid) {
+                tree.insert(pid); grew = true
+            }
+        }
+        return tree
+    }
+
+    /// every running process's parent (zombies left out)
+    private nonisolated static func parents() -> [pid_t: pid_t] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+        var size = 0
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return [:] }
+        let stride = MemoryLayout<kinfo_proc>.stride
+        var processes = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 32)
+        size = processes.count * stride
+        guard sysctl(&mib, 4, &processes, &size, nil, 0) == 0 else { return [:] }
+        var parents: [pid_t: pid_t] = [:]
+        for process in processes.prefix(size / stride) where Int32(process.kp_proc.p_stat) != SZOMB {
+            parents[process.kp_proc.p_pid] = process.kp_eproc.e_ppid
+        }
+        return parents
+    }
 }
