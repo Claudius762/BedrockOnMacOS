@@ -83,7 +83,7 @@ struct ClassicDashboard: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Blockintosh").font(.system(size: 42, weight: .bold)).tracking(-0.9)
+            Text("Minecraft: Bedrock Edition").font(.system(size: 42, weight: .bold)).tracking(-0.9)
                 .foregroundStyle(LauncherTheme.text).lineLimit(1).minimumScaleFactor(0.75)
                 .shadow(color: LauncherTheme.textShadow, radius: 3, y: 1)
             HStack(spacing: 18) {

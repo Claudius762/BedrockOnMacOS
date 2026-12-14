@@ -372,9 +372,12 @@ struct LauncherView: View {
             // the games, where the profiles were (profiles switch from the Play page and Profiles)
             gameSwitcher
             Spacer(minLength: 60)
-            Text(LauncherRelease.label).font(.system(size: 8, weight: .medium, design: .monospaced))
+            // version over build: the 100pt rail is too narrow for both on one readable line
+            Text(LauncherRelease.label.replacingOccurrences(of: " · ", with: "\n"))
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .multilineTextAlignment(.center).lineSpacing(2)
                 .foregroundStyle(LauncherTheme.muted).padding(.bottom, 26)
-                .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6)
+                .lineLimit(2).minimumScaleFactor(0.8).padding(.horizontal, 6)
         }.frame(width: 100).frame(maxHeight: .infinity)
             .background(LauncherTheme.rail)
             .overlay(alignment: .leading) { Rectangle().fill(LauncherTheme.text.opacity(0.075)).frame(width: 1) }
